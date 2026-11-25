@@ -87,6 +87,9 @@
 
    Select the `DeepSeekChat` scheme and run on Simulator or your device. On first launch (or in **Settings → Account & API**), enter your DeepSeek API Key (or a compatible proxy endpoint URL).
 
+> [!IMPORTANT]
+> **Upgrading from an Earlier / Private Build**: Because the default Bundle ID changed to `org.vitrochat.app`, installing this release creates a separate app container and will **not** migrate data automatically. Before removing your previous install, export your history as a ZIP archive (**Settings → Data & Privacy → Export History**), then import that ZIP archive in the new Vitro build and re-enter your API Key (Keychain entries do not transfer across different bundle identifiers).
+
 ---
 
 ## CLI Verification
@@ -97,7 +100,7 @@ All developer scripts share `build/ModuleCache` and should be executed sequentia
 # Fast full Swift type-check across the main target
 ./scripts/typecheck.sh
 
-# Pure-Swift macOS unit test suite (27 suites: SSE, branching, FTS5, ZIP32, Markdown, routing)
+# Pure-Swift macOS unit test suite (30 suites: SSE, branching, FTS5, ZIP32, Markdown, routing, handoff)
 ./scripts/test.sh
 
 # Full unsigned iOS Simulator build (app + Share Extension + Widgets Extension)
@@ -139,7 +142,7 @@ DeepSeekChat/
     WebRender/                Bundled offline `KaTeX` 0.16.22 & `Mermaid` 11.10.1 assets
 DeepSeekShareExtension/       iOS Share Sheet extension with App Group file & text handoff
 DeepSeekWidgetsExtension/     Home/Lock Screen widgets & iOS 18 Control Center controls
-Tests/                        Headless 27-suite pure-Swift test runner
+Tests/                        Headless 30-suite pure-Swift test runner
 DeepSeekChatUITests/          iPhone & iPad XCUITest regression suite
 ```
 

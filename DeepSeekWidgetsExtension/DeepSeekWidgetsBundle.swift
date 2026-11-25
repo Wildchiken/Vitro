@@ -171,26 +171,6 @@ private struct DeepSeekQuickActionsView: View {
 
 // MARK: - Control Center Widgets (iOS 18+)
 
-struct OpenNewChatControlIntent: AppIntent {
-    static var title: LocalizedStringResource = "New Chat"
-    static var description = IntentDescription("Open Vitro in a new chat.")
-    static var openAppWhenRun: Bool = true
-
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(WidgetDeepLinks.newChatURL))
-    }
-}
-
-struct OpenVoiceAskControlIntent: AppIntent {
-    static var title: LocalizedStringResource = "Voice Ask"
-    static var description = IntentDescription("Open Vitro and start voice dictation.")
-    static var openAppWhenRun: Bool = true
-
-    func perform() async throws -> some IntentResult & OpensIntent {
-        .result(opensIntent: OpenURLIntent(WidgetDeepLinks.voiceAskURL))
-    }
-}
-
 struct NewChatControlWidget: ControlWidget {
     static let kind = "org.vitrochat.app.control.newChat"
 

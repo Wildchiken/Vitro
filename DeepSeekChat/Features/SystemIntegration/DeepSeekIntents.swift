@@ -57,6 +57,8 @@ struct AskDeepSeekIntent: AppIntent {
         case missingAPIKey
         case emptyQuestion
         case emptyResponse
+        case timedOutDeepThink
+        case timedOut
 
         var localizedStringResource: LocalizedStringResource {
             switch self {
@@ -66,6 +68,10 @@ struct AskDeepSeekIntent: AppIntent {
                 "Question cannot be empty."
             case .emptyResponse:
                 "Vitro returned an empty response."
+            case .timedOutDeepThink:
+                "DeepThink took too long for Shortcuts and timed out. Turn off DeepThink in this shortcut, or open Vitro directly for long reasoning."
+            case .timedOut:
+                "The request to Vitro timed out. Check your network or API endpoint and try again."
             }
         }
     }
@@ -102,7 +108,8 @@ struct AskDeepSeekIntent: AppIntent {
                 customSystemPrompt: snapshot.customSystemPrompt,
                 locale: snapshot.locale,
                 location: snapshot.location,
-                client: snapshot.client
+                client: snapshot.client,
+                timeoutSeconds: 25
             )
             return .result(value: answer, dialog: IntentDialog(stringLiteral: answer))
         } catch let error as AskDeepSeekError {
@@ -110,6 +117,8 @@ struct AskDeepSeekIntent: AppIntent {
             case .missingAPIKey: throw IntentError.missingAPIKey
             case .emptyQuestion: throw IntentError.emptyQuestion
             case .emptyResponse: throw IntentError.emptyResponse
+            case let .timedOut(wasThinking):
+                throw wasThinking ? IntentError.timedOutDeepThink : IntentError.timedOut
             }
         }
     }

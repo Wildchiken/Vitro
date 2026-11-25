@@ -19,12 +19,14 @@ struct RootView: View {
     @AppStorage("chat-demo:ipad-landscape-sidebar") private var landscapeSidebarPref: String = "automatic"
     @SceneStorage("window.activeSessionId") private var storedSessionId: String = ""
     @SceneStorage("window.scrollAnchors") private var storedScrollAnchors: String = ""
+    @SceneStorage("window.newChatDraftState") private var storedNewChatDraftState: String = ""
 
     @State private var windowSession = WindowSessionController()
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @State private var isPortraitViewport = false
     @State private var didMeasureOrientation = false
     @State private var didBootstrapWindow = false
+    @State private var didRestoreDraftState = false
 
     var body: some View {
         @Bindable var router = windowSession.router
@@ -130,13 +132,12 @@ struct RootView: View {
         }
         .onAppear {
             configureWindowCallbacks()
+            restoreWindowDraftStateIfNeeded()
             container.windows.register(windowSession)
             container.windows.setSceneActive(windowSession, active: scenePhase == .active)
-            if !didBootstrapWindow && windowSession.activeSessionId == nil {
+            if !didBootstrapWindow && !windowSession.hasExplicitSessionNavigation && windowSession.activeSessionId == nil {
                 if let initialSessionId {
                     windowSession.activeSessionId = initialSessionId
-                } else if windowSession.windowNumber == 1, let previewActive = store.activeId {
-                    windowSession.activeSessionId = previewActive
                 }
             }
         }
@@ -145,6 +146,7 @@ struct RootView: View {
         }
         .task {
             configureWindowCallbacks()
+            restoreWindowDraftStateIfNeeded()
             container.windows.register(windowSession)
             container.windows.setSceneActive(windowSession, active: scenePhase == .active)
             windowSession.restoreScrollAnchors(from: storedScrollAnchors)
@@ -156,43 +158,45 @@ struct RootView: View {
 
                 if let pending = container.windows.consumePendingLaunchRequest() {
                     applyLaunchRequest(pending)
-                } else if let initialSessionId {
-                    let target = (!storedSessionId.isEmpty && store.sessions.contains(where: { $0.id == storedSessionId }))
-                        ? storedSessionId
-                        : initialSessionId
-                    windowSession.activeSessionId = target
-                    store.retainWindowSession(target)
-                    store.ensureLoaded(target)
-                } else if let previewActive = store.activeId, windowSession.windowNumber == 1 {
-                    windowSession.activeSessionId = previewActive
-                    store.retainWindowSession(previewActive)
-                    store.ensureLoaded(previewActive)
-                } else if !ProcessInfo.processInfo.arguments.contains("-previewMode"),
-                          !storedSessionId.isEmpty,
-                          store.sessions.contains(where: { $0.id == storedSessionId }) {
-                    windowSession.activeSessionId = storedSessionId
-                    store.retainWindowSession(storedSessionId)
-                    store.ensureLoaded(storedSessionId)
-                    store.setLastActiveFallback(storedSessionId)
-                } else if windowSession.windowNumber == 1 {
-                    windowSession.activeSessionId = store.activeId
-                    store.retainWindowSession(store.activeId)
-                    if let activeId = store.activeId {
-                        store.ensureLoaded(activeId)
+                } else if !windowSession.hasExplicitSessionNavigation {
+                    if let initialSessionId {
+                        let target = (!storedSessionId.isEmpty && store.sessions.contains(where: { $0.id == storedSessionId }))
+                            ? storedSessionId
+                            : initialSessionId
+                        windowSession.activeSessionId = target
+                        store.retainWindowSession(target)
+                        store.ensureLoaded(target)
+                    } else if !ProcessInfo.processInfo.arguments.contains("-previewMode"),
+                              !storedSessionId.isEmpty,
+                              store.sessions.contains(where: { $0.id == storedSessionId }) {
+                        windowSession.activeSessionId = storedSessionId
+                        store.retainWindowSession(storedSessionId)
+                        store.ensureLoaded(storedSessionId)
+                        store.setLastActiveFallback(storedSessionId)
+                    } else if container.windows.claimInitialFallbackSession() {
+                        windowSession.activeSessionId = store.activeId
+                        store.retainWindowSession(store.activeId)
+                        if let activeId = store.activeId {
+                            store.ensureLoaded(activeId)
+                        }
+                    } else {
+                        windowSession.activeSessionId = nil
                     }
-                } else {
-                    windowSession.activeSessionId = nil
                 }
             }
 
-            if windowSession.windowNumber == 1 && !settings.hasAPIKey && !settings.hasSeenOnboarding {
-                router.showOnboarding = true
+            presentOnboardingIfNeeded()
+            if container.windows.isPreferred(windowSession) {
+                importPendingShareHandoffsIfNeeded()
             }
-            if windowSession.windowNumber == 1, let diskRepo = container.repository as? SessionRepository {
+            if container.windows.claimSpotlightSync(), let diskRepo = container.repository as? SessionRepository {
                 Task.detached(priority: .utility) {
                     await diskRepo.syncSpotlightIfNeeded()
                 }
             }
+        }
+        .onChange(of: windowSession.newChatDrafts) { _, _ in
+            storedNewChatDraftState = windowSession.encodeNewChatDraftState()
         }
         .onChange(of: windowSession.activeSessionId) { oldId, newId in
             if oldId != newId {
@@ -247,8 +251,10 @@ struct RootView: View {
                 if let currentId = windowSession.activeSessionId {
                     BackgroundGenerationManager.shared.clearDeliveredNotifications(for: currentId)
                 }
+                presentOnboardingIfNeeded()
                 if container.windows.isPreferred(windowSession) {
                     BackgroundGenerationManager.shared.handleForegroundReturn(for: windowSession)
+                    importPendingShareHandoffsIfNeeded()
                 }
                 return
             }
@@ -340,7 +346,24 @@ struct RootView: View {
         }
     }
 
+    private func restoreWindowDraftStateIfNeeded() {
+        guard !didRestoreDraftState else { return }
+        didRestoreDraftState = true
+        if !storedNewChatDraftState.isEmpty {
+            windowSession.restoreNewChatDraftState(from: storedNewChatDraftState)
+        } else {
+            storedNewChatDraftState = windowSession.encodeNewChatDraftState()
+        }
+    }
+
+    private func presentOnboardingIfNeeded() {
+        if container.windows.claimOnboardingIfNeeded(for: windowSession, settings: container.settings) {
+            windowSession.router.showOnboarding = true
+        }
+    }
+
     private func openSessionInCurrentWindow(_ sessionId: String) {
+        windowSession.hasExplicitSessionNavigation = true
         let store = container.chatStore
         let router = windowSession.router
         Task { @MainActor in
@@ -361,6 +384,8 @@ struct RootView: View {
         search: Bool?,
         startVoice: Bool
     ) {
+        restoreWindowDraftStateIfNeeded()
+        windowSession.hasExplicitSessionNavigation = true
         let store = container.chatStore
         let router = windowSession.router
         let settings = container.settings
@@ -373,8 +398,15 @@ struct RootView: View {
             if let search { settings.search = search }
             windowSession.activeSessionId = nil
             store.setLastActiveFallback(nil)
-            if let prompt, !prompt.isEmpty {
-                container.drafts.setText(prompt, for: nil)
+            let trimmedPrompt = prompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !trimmedPrompt.isEmpty {
+                let targetDraftKey = windowSession.prepareExternalEntryDraftKey(using: container.drafts)
+                container.drafts.setText(trimmedPrompt, for: targetDraftKey)
+                storedNewChatDraftState = windowSession.encodeNewChatDraftState()
+                container.drafts.flush()
+            } else if startVoice {
+                _ = windowSession.prepareExternalEntryDraftKey(using: container.drafts)
+                storedNewChatDraftState = windowSession.encodeNewChatDraftState()
             }
             if startVoice {
                 router.requestVoiceInput()
@@ -384,7 +416,101 @@ struct RootView: View {
         }
     }
 
+    private func importPendingShareHandoffsIfNeeded() {
+        guard !ProcessInfo.processInfo.arguments.contains("-previewMode") else { return }
+        let pending = SharedHandoffStore().pendingIDs()
+        guard !pending.isEmpty else { return }
+        Task { @MainActor in
+            await container.chatStore.initialize()
+            for id in pending {
+                importShareHandoff(id: id)
+            }
+        }
+    }
+
+    private func importShareHandoff(id: String) {
+        restoreWindowDraftStateIfNeeded()
+        guard container.windows.beginHandoffImport(id) else { return }
+        defer { container.windows.endHandoffImport(id) }
+
+        let handoffStore = SharedHandoffStore()
+        guard let loaded = handoffStore.load(id: id) else { return }
+
+        let composed = SharedHandoffStore.composePrompt(from: loaded.payload)
+        var pendingFiles: [PendingFile] = []
+        var readSkipped: [SharedHandoffSkippedAttachment] = []
+
+        for entry in loaded.files {
+            autoreleasepool {
+                guard let data = try? Data(contentsOf: entry.fileURL) else {
+                    readSkipped.append(SharedHandoffSkippedAttachment(
+                        filename: entry.attachment.filename,
+                        reason: .unreadable
+                    ))
+                    return
+                }
+                pendingFiles.append(PendingFile(
+                    name: entry.attachment.filename,
+                    data: data,
+                    mimeType: entry.attachment.mimeType,
+                    thumbnail: entry.attachment.isImage ? DraftStore.thumbnail(data) : nil
+                ))
+            }
+        }
+
+        let hasPayloadContent = !composed.isEmpty || !pendingFiles.isEmpty
+        var addedCount = 0
+        var validationRejected: [SharedHandoffSkippedAttachment] = []
+
+        if hasPayloadContent {
+            windowSession.hasExplicitSessionNavigation = true
+            windowSession.router.drawerOpen = false
+            windowSession.router.showSettings = false
+            windowSession.router.showOnboarding = false
+            windowSession.activeSessionId = nil
+            container.chatStore.setLastActiveFallback(nil)
+
+            let targetDraftKey = windowSession.prepareExternalEntryDraftKey(using: container.drafts)
+            if !composed.isEmpty {
+                container.drafts.setText(composed, for: targetDraftKey)
+            }
+            if !pendingFiles.isEmpty {
+                let result = container.drafts.addFilesAllowingPartial(
+                    pendingFiles,
+                    to: targetDraftKey,
+                    startUploads: container.settings.hasAPIKey
+                )
+                addedCount = result.addedCount
+                validationRejected = result.rejected
+            }
+            storedNewChatDraftState = windowSession.encodeNewChatDraftState()
+
+            // Confirm text & accepted attachment originals are durably persisted BEFORE deleting the shared package.
+            let persisted = container.drafts.flush()
+            guard persisted else {
+                windowSession.toast.show(tr("shareImportPersistFailed"), style: .error)
+                return
+            }
+            windowSession.router.focusComposer()
+        }
+
+        handoffStore.acknowledge(id: id)
+
+        let allSkipped = loaded.payload.skippedAttachments + readSkipped + validationRejected
+        if !allSkipped.isEmpty {
+            let summary = SharedAttachmentPolicy.formatSkippedSummary(
+                importedCount: addedCount,
+                skipped: allSkipped,
+                isChinese: container.settings.locale == .zhCN
+            )
+            if !summary.isEmpty {
+                windowSession.toast.show(summary, style: addedCount > 0 ? .info : .error)
+            }
+        }
+    }
+
     private func handleDeepLink(_ url: URL) {
+        restoreWindowDraftStateIfNeeded()
         guard let link = DeepLink.parse(url) else { return }
         let store = container.chatStore
         let router = windowSession.router
@@ -397,6 +523,7 @@ struct RootView: View {
                 openNewChatInCurrentWindow(prompt: prompt, thinking: thinking, search: search, startVoice: startVoice)
 
             case let .openSession(id, messageId):
+                windowSession.hasExplicitSessionNavigation = true
                 router.showSettings = false
                 router.showOnboarding = false
                 windowSession.activeSessionId = id
@@ -412,28 +539,7 @@ struct RootView: View {
                 router.openSettings()
 
             case let .share(handoffId):
-                router.showSettings = false
-                router.showOnboarding = false
-                guard let consumed = SharedHandoffStore().consume(id: handoffId) else { return }
-                windowSession.activeSessionId = nil
-                store.setLastActiveFallback(nil)
-                let composed = SharedHandoffStore.composePrompt(from: consumed.payload)
-                if !composed.isEmpty {
-                    container.drafts.setText(composed, for: nil)
-                }
-                let pendingFiles = consumed.files.map { entry in
-                    PendingFile(
-                        name: entry.attachment.filename,
-                        data: entry.data,
-                        mimeType: entry.attachment.mimeType,
-                        thumbnail: entry.attachment.isImage ? DraftStore.thumbnail(entry.data) : nil
-                    )
-                }
-                if !pendingFiles.isEmpty,
-                   let error = container.drafts.addFiles(pendingFiles, to: nil) {
-                    windowSession.toast.show(error, style: .error)
-                }
-                router.focusComposer()
+                importShareHandoff(id: handoffId)
             }
         }
     }

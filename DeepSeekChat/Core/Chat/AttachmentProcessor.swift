@@ -36,6 +36,15 @@ enum AttachmentProcessor {
                         mimeType: mime,
                         thumbnail: DraftStore.thumbnail(entry.data)
                     )
+                } else if SharedImageNormalizer.imageHasAlpha(data: entry.data),
+                          let image = UIImage(data: entry.data),
+                          let png = image.pngData() {
+                    return PendingFile(
+                        name: "\(base).png",
+                        data: png,
+                        mimeType: "image/png",
+                        thumbnail: DraftStore.thumbnail(png)
+                    )
                 } else if let image = UIImage(data: entry.data), let jpeg = image.jpegData(compressionQuality: 0.88) {
                     return PendingFile(
                         name: "\(base).jpg",

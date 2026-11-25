@@ -225,6 +225,10 @@ extension L10n {
         "widgetNewChat": "新对话",
         "widgetVoiceAsk": "语音提问",
         "widgetDescription": "一键开启新对话或发起语音提问。",
+        "restorePreviousDraft": "返回原草稿",
+        "savedDraftsCount": "已保留 {count} 份草稿",
+        "savedDraftAttachmentsOnly": "{count} 个附件",
+        "shareImportPersistFailed": "暂无法保存导入的分享内容，已保留在共享区，请稍后重试",
     ]
 
     static let appEn: [String: String] = [
@@ -450,5 +454,9 @@ extension L10n {
         "widgetNewChat": "New Chat",
         "widgetVoiceAsk": "Voice Ask",
         "widgetDescription": "Start a new chat or ask Vitro with your voice.",
+        "restorePreviousDraft": "Previous draft",
+        "savedDraftsCount": "{count} saved drafts",
+        "savedDraftAttachmentsOnly": "{count} attachment(s)",
+        "shareImportPersistFailed": "Couldn't save the shared content yet; it remains queued for retry",
     ]
 }

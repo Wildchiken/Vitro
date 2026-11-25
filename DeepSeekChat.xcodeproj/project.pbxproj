@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		D5000000000000000000C007 /* SharedHandoffStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5000000000000000000C006 /* SharedHandoffStore.swift */; };
+		D5000000000000000000C011 /* UploadExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5000000000000000000C012 /* UploadExtensions.swift */; };
+		D5000000000000000000D011 /* ControlActionIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5000000000000000000D012 /* ControlActionIntents.swift */; };
 		D5000000000000000000C010 /* DeepSeekShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D5000000000000000000C001 /* DeepSeekShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D5000000000000000000D010 /* DeepSeekWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D5000000000000000000D001 /* DeepSeekWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -56,6 +58,8 @@
 		D5000000000000000000B001 /* DeepSeekChatUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DeepSeekChatUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5000000000000000000C001 /* DeepSeekShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DeepSeekShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5000000000000000000C006 /* SharedHandoffStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepSeekChat/Core/DI/SharedHandoffStore.swift; sourceTree = "<group>"; };
+		D5000000000000000000C012 /* UploadExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepSeekChat/Core/Chat/UploadExtensions.swift; sourceTree = "<group>"; };
+		D5000000000000000000D012 /* ControlActionIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepSeekChat/Features/SystemIntegration/ControlActionIntents.swift; sourceTree = "<group>"; };
 		D5000000000000000000D001 /* DeepSeekWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DeepSeekWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D5000000000000000000E001 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Base.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -123,6 +127,8 @@
 				D5000000000000000000C002 /* DeepSeekShareExtension */,
 				D5000000000000000000D002 /* DeepSeekWidgetsExtension */,
 				D5000000000000000000C006 /* SharedHandoffStore.swift */,
+				D5000000000000000000C012 /* UploadExtensions.swift */,
+				D5000000000000000000D012 /* ControlActionIntents.swift */,
 				D5000000000000000000E001 /* Base.xcconfig */,
 				D5000000000000000000A005 /* Products */,
 			);
@@ -333,6 +339,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				D5000000000000000000C007 /* SharedHandoffStore.swift in Sources */,
+				D5000000000000000000C011 /* UploadExtensions.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -340,6 +347,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D5000000000000000000D011 /* ControlActionIntents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -588,6 +596,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).Widgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WIDGET_EXTENSION $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -611,6 +620,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID).Widgets";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WIDGET_EXTENSION $(inherited)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

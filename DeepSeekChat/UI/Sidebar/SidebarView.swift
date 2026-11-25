@@ -59,6 +59,7 @@ struct SidebarView: View {
             } else {
                 NavigationStack {
                     sidebarContent
+                        .background(Color.sidebarBackground.ignoresSafeArea())
                 }
             }
         }

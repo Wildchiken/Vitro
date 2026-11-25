@@ -42,13 +42,18 @@ struct ChatInputBar: View {
     private var store: ChatStore { container.chatStore }
     private var settings: AppSettings { container.settings }
     private var uploads: UploadManager { container.uploads }
-    private var draft: Draft { drafts.draft(for: sessionId) }
+    private var draftKey: String { windowSession.draftKey(for: sessionId) }
+    private var draft: Draft { drafts.draft(for: draftKey) }
+    private var preservedDraftKeys: [String] {
+        guard sessionId == nil else { return [] }
+        return windowSession.preservedNewChatDraftKeys(using: drafts)
+    }
     private var streaming: Bool { store.isStreaming(sessionId) }
 
     private var canSend: Bool {
         // Reading `uploads.tasks` keeps the send button synchronized with upload state.
         _ = uploads.tasks.count
-        return settings.hasAPIKey && !streaming && !store.importingHistory && drafts.prepare(sessionId) != nil
+        return settings.hasAPIKey && !streaming && !store.importingHistory && drafts.prepare(draftKey) != nil
     }
 
     private var trailingMode: TrailingActionMode {
@@ -98,8 +103,8 @@ struct ChatInputBar: View {
 
     private var text: Binding<String> {
         Binding(
-            get: { drafts.draft(for: sessionId).text },
-            set: { drafts.setText($0, for: sessionId) }
+            get: { drafts.draft(for: draftKey).text },
+            set: { drafts.setText($0, for: draftKey) }
         )
     }
 
@@ -108,8 +113,12 @@ struct ChatInputBar: View {
             if !settings.hasAPIKey {
                 missingKeyBar
             } else {
+                if !preservedDraftKeys.isEmpty {
+                    preservedDraftBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 if !draft.attachments.isEmpty {
-                    DraftAttachmentsRow(sessionId: sessionId, attachments: draft.attachments)
+                    DraftAttachmentsRow(draftKey: draftKey, attachments: draft.attachments)
                 }
                 if thinkingEnabled || searchEnabled {
                     activeCapabilityTags
@@ -121,6 +130,7 @@ struct ChatInputBar: View {
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: thinkingEnabled)
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: searchEnabled)
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: draft.attachments.isEmpty)
+        .animation(reduceMotion ? nil : DSMotion.quickSpring, value: preservedDraftKeys.count)
         .padding(.horizontal, isCenteredWelcome ? 0 : DSSpacing.lg)
         .padding(.bottom, 0)
         .frame(maxWidth: DSLayout.readableWidth)
@@ -151,12 +161,18 @@ struct ChatInputBar: View {
         }
         .onAppear {
             voice.configure(client: container.client, settings: container.settings, readAloud: container.readAloud)
-            bindVoiceCallback(for: sessionId)
+            bindVoiceCallback(for: draftKey)
+            if settings.hasAPIKey {
+                drafts.resumeUploadsIfNeeded(for: draftKey)
+            }
         }
-        .onChange(of: sessionId) { oldId, newId in
-            if oldId != newId {
+        .onChange(of: draftKey) { oldKey, newKey in
+            if oldKey != newKey {
                 if voice.state != .idle { voice.cancel() }
-                bindVoiceCallback(for: newId)
+                bindVoiceCallback(for: newKey)
+                if settings.hasAPIKey {
+                    drafts.resumeUploadsIfNeeded(for: newKey)
+                }
             }
         }
         .onDisappear { voice.cancel() }
@@ -203,6 +219,84 @@ struct ChatInputBar: View {
         .padding(.vertical, DSSpacing.sm)
         .frame(minHeight: 46)
         .modifier(ComposerSurfaceModifier(isCenteredWelcome: isCenteredWelcome, isFocused: false))
+    }
+
+    // MARK: - Preserved New-Chat Draft Switcher
+
+    @ViewBuilder
+    private var preservedDraftBar: some View {
+        let keys = preservedDraftKeys
+        if keys.count == 1, let singleKey = keys.first {
+            Button {
+                withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
+                    _ = windowSession.switchToPreservedNewChatDraft(using: drafts)
+                }
+                focused = true
+            } label: {
+                preservedDraftPillLabel(
+                    title: tr("restorePreviousDraft"),
+                    snippet: draftSnippet(for: singleKey)
+                )
+            }
+            .buttonStyle(TactileScaleButtonStyle(scale: 0.97))
+            .accessibilityIdentifier("composer.restoreDraftButton")
+        } else if keys.count > 1 {
+            Menu {
+                ForEach(Array(keys.enumerated().reversed()), id: \.element) { index, key in
+                    Button {
+                        withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
+                            _ = windowSession.switchToPreservedNewChatDraft(at: index, using: drafts)
+                        }
+                        focused = true
+                    } label: {
+                        Text(draftSnippet(for: key))
+                    }
+                }
+            } label: {
+                preservedDraftPillLabel(
+                    title: tr("savedDraftsCount", ["count": String(keys.count)]),
+                    snippet: draftSnippet(for: keys.last ?? "")
+                )
+            }
+            .tint(nil)
+            .accessibilityIdentifier("composer.restoreDraftButton")
+        }
+    }
+
+    private func preservedDraftPillLabel(title: String, snippet: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.uturn.backward")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Color.brandText)
+            Text(title)
+                .font(DSFont.caption.weight(.semibold))
+                .foregroundStyle(Color.brandText)
+                .lineLimit(1)
+            if !snippet.isEmpty {
+                Text("· \(snippet)")
+                    .font(DSFont.caption)
+                    .foregroundStyle(Color.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 30)
+        .background(Color.elevatedFill, in: Capsule())
+        .overlay(Capsule().stroke(Color.hairline, lineWidth: 0.75))
+    }
+
+    private func draftSnippet(for key: String) -> String {
+        let saved = drafts.draft(for: key)
+        let trimmed = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "\n", with: " ")
+        if !trimmed.isEmpty {
+            return String(trimmed.prefix(32))
+        }
+        if !saved.attachments.isEmpty {
+            return tr("savedDraftAttachmentsOnly", ["count": String(saved.attachments.count)])
+        }
+        return ""
     }
 
     // MARK: - Active Capability Tags (Shown Only When Enabled)
@@ -440,7 +534,7 @@ struct ChatInputBar: View {
             micTrigger += 1
             Task {
                 if let transcript = await voice.stopAndTranscribe() {
-                    appendTranscript(transcript, for: sessionId)
+                    appendTranscript(transcript, for: draftKey)
                 }
             }
         case .voiceTranscribing:
@@ -457,22 +551,27 @@ struct ChatInputBar: View {
         }
     }
 
-    private func bindVoiceCallback(for targetSessionId: String?) {
+    private func bindVoiceCallback(for targetDraftKey: String) {
         voice.onAutoTranscript = { transcript in
-            appendTranscript(transcript, for: targetSessionId)
+            appendTranscript(transcript, for: targetDraftKey)
         }
     }
 
-    private func appendTranscript(_ transcript: String, for sessionId: String?) {
+    private func appendTranscript(_ transcript: String, for targetDraftKey: String) {
         guard !transcript.isEmpty else { return }
-        let current = drafts.draft(for: sessionId).text
-        drafts.setText(current.isEmpty ? transcript : current + transcript, for: sessionId)
+        let current = drafts.draft(for: targetDraftKey).text
+        drafts.setText(current.isEmpty ? transcript : current + transcript, for: targetDraftKey)
     }
 
     private func send() {
         container.windows.markFocused(windowSession)
         guard windowSession.router.ensureAPIKey() else { return }
-        if let targetId = store.sendReturningSessionId(from: sessionId, makeActive: false) {
+        let currentDraftKey = draftKey
+        let wasNewChat = (sessionId == nil)
+        if let targetId = store.sendReturningSessionId(from: sessionId, draftKey: currentDraftKey, makeActive: false) {
+            if wasNewChat {
+                windowSession.handleNewChatDraftSent(using: drafts)
+            }
             if windowSession.activeSessionId != targetId {
                 windowSession.activeSessionId = targetId
             }
@@ -484,7 +583,7 @@ struct ChatInputBar: View {
 
     private func add(_ files: [PendingFile]) {
         guard !files.isEmpty, windowSession.router.ensureAPIKey() else { return }
-        if let error = drafts.addFiles(files, to: sessionId) {
+        if let error = drafts.addFiles(files, to: draftKey) {
             windowSession.toast.show(error, style: .error)
         }
     }
@@ -534,6 +633,21 @@ struct ChatInputBar: View {
         let images = UIPasteboard.general.images ?? []
         if !images.isEmpty {
             let files: [PendingFile] = images.enumerated().compactMap { index, image in
+                let hasAlpha: Bool = {
+                    guard let alpha = image.cgImage?.alphaInfo else { return false }
+                    switch alpha {
+                    case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly: return true
+                    default: return false
+                    }
+                }()
+                if hasAlpha, let png = image.pngData() {
+                    return PendingFile(
+                        name: "PASTE_\(AttachmentProcessor.timestamp())_\(index + 1).png",
+                        data: png,
+                        mimeType: "image/png",
+                        thumbnail: image
+                    )
+                }
                 guard let data = image.jpegData(compressionQuality: 0.88) else { return nil }
                 return PendingFile(
                     name: "PASTE_\(AttachmentProcessor.timestamp())_\(index + 1).jpg",

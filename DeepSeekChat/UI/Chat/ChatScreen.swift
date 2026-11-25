@@ -635,7 +635,7 @@ private struct ExampleQuestionsView: View {
     private func cardButton(for item: PromptItem) -> some View {
         Button {
             withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
-                container.drafts.setText(tr(item.key), for: nil)
+                container.drafts.setText(tr(item.key), for: windowSession.activeNewChatDraftKey)
             }
             windowSession.router.focusComposer()
         } label: {

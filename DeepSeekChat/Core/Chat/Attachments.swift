@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Observation
 import UniformTypeIdentifiers
 import UIKit
@@ -205,7 +206,8 @@ struct Draft {
     var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
 }
 
-/// Unsent input per conversation (persisting unsent text safely across termination). The key `nil` is the new-chat draft.
+/// Unsent input per conversation or per-window new-chat draft slot (persisting both text and
+/// attachment originals safely across termination).
 @MainActor
 @Observable
 final class DraftStore: DraftPreparing {
@@ -227,10 +229,28 @@ final class DraftStore: DraftPreparing {
             self.uploaderProvider = nil
         }
         self.persistence = persistence
-        if let saved = persistence?.load(), !saved.isEmpty {
+        if let persistence {
             var restored: [String: Draft] = [:]
-            for (key, text) in saved {
+            for (key, text) in persistence.load() {
                 restored[key] = Draft(text: text, attachments: [])
+            }
+            for (key, metas) in persistence.loadAttachments() {
+                let loadedAttachments: [DraftAttachment] = metas.compactMap { meta in
+                    guard let data = persistence.loadAttachmentData(id: meta.id) else { return nil }
+                    return DraftAttachment(
+                        id: meta.id,
+                        name: meta.name,
+                        data: data,
+                        mimeType: meta.mimeType,
+                        isImage: meta.isImage,
+                        thumbnail: meta.isImage ? Self.thumbnail(data) : nil
+                    )
+                }
+                if !loadedAttachments.isEmpty {
+                    var draft = restored[key] ?? Draft()
+                    draft.attachments = loadedAttachments
+                    restored[key] = draft
+                }
             }
             self.drafts = restored
         }
@@ -243,6 +263,19 @@ final class DraftStore: DraftPreparing {
     private func key(_ sessionId: String?) -> String { sessionId ?? Self.newChatKey }
 
     func draft(for sessionId: String?) -> Draft { drafts[key(sessionId)] ?? Draft() }
+
+    func hasContent(for sessionId: String?) -> Bool {
+        let d = draft(for: sessionId)
+        return !d.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !d.attachments.isEmpty
+    }
+
+    /// Triggers background uploads for any restored draft attachments that haven't been uploaded yet.
+    func resumeUploadsIfNeeded(for sessionId: String?) {
+        let attachments = draft(for: sessionId).attachments
+        for attachment in attachments where uploader.serverId(for: attachment.id) == nil {
+            startUpload(attachment)
+        }
+    }
 
     private func update(_ sessionId: String?, _ change: (inout Draft) -> Void) {
         var draft = draft(for: sessionId)
@@ -261,13 +294,61 @@ final class DraftStore: DraftPreparing {
         if let error = AttachmentRules.validate(files, currentCount: draft(for: sessionId).attachments.count) {
             return error
         }
-        let added = files.map { file in
-            DraftAttachment(id: IDGenerator.make(), name: file.name, data: file.data, mimeType: file.mimeType,
-                            isImage: file.isImage, thumbnail: file.thumbnail ?? (file.isImage ? Self.thumbnail(file.data) : nil))
-        }
+        let added = makeDraftAttachments(from: files)
         update(sessionId) { $0.attachments += added }
+        persistAttachmentBinaries(added)
+        schedulePersist()
         added.forEach(startUpload)
         return nil
+    }
+
+    struct PartialImportResult {
+        var addedCount: Int
+        var rejected: [SharedHandoffSkippedAttachment]
+    }
+
+    /// Imports every valid attachment up to limits while returning exact per-file rejection details
+    /// for oversized, unsupported, or over-limit items (never dropping valid items in the same batch).
+    func addFilesAllowingPartial(_ files: [PendingFile], to sessionId: String?, startUploads: Bool = true) -> PartialImportResult {
+        guard !files.isEmpty else { return PartialImportResult(addedCount: 0, rejected: []) }
+        let existingCount = draft(for: sessionId).attachments.count
+        let partitioned = SharedAttachmentPolicy.partition(
+            files,
+            existingCount: existingCount,
+            name: \.name,
+            byteCount: { Int64($0.data.count) },
+            isImage: \.isImage
+        )
+        let added = makeDraftAttachments(from: partitioned.accepted)
+        if !added.isEmpty {
+            update(sessionId) { $0.attachments += added }
+            persistAttachmentBinaries(added)
+            schedulePersist()
+            if startUploads {
+                added.forEach(startUpload)
+            }
+        }
+        return PartialImportResult(addedCount: added.count, rejected: partitioned.rejected)
+    }
+
+    private func makeDraftAttachments(from files: [PendingFile]) -> [DraftAttachment] {
+        files.map { file in
+            DraftAttachment(
+                id: IDGenerator.make(),
+                name: file.name,
+                data: file.data,
+                mimeType: file.mimeType,
+                isImage: file.isImage,
+                thumbnail: file.thumbnail ?? (file.isImage ? Self.thumbnail(file.data) : nil)
+            )
+        }
+    }
+
+    private func persistAttachmentBinaries(_ attachments: [DraftAttachment]) {
+        guard let persistence else { return }
+        for attachment in attachments {
+            persistence.saveAttachmentData(attachment.data, id: attachment.id)
+        }
     }
 
     private func startUpload(_ attachment: DraftAttachment) {
@@ -286,7 +367,9 @@ final class DraftStore: DraftPreparing {
 
     func remove(_ attachmentId: String, from sessionId: String?) {
         uploader.cancel(attachmentId)
+        persistence?.removeAttachmentData(id: attachmentId)
         update(sessionId) { $0.attachments.removeAll { $0.id == attachmentId } }
+        schedulePersist()
     }
 
     struct Prepared {
@@ -315,37 +398,72 @@ final class DraftStore: DraftPreparing {
 
     /// After sending, originals and serverIds belong to the session; keep the finished upload state.
     func clearSent(_ sessionId: String?) {
+        let removed = draft(for: sessionId).attachments
+        removed.forEach { persistence?.removeAttachmentData(id: $0.id) }
         drafts[key(sessionId)] = nil
         schedulePersist()
     }
 
     /// After deleting a session or replacing history: drop the draft and cancel its uploads.
     func clear(_ sessionId: String?) {
-        draft(for: sessionId).attachments.forEach { uploader.cancel($0.id) }
+        let removed = draft(for: sessionId).attachments
+        removed.forEach {
+            uploader.cancel($0.id)
+            persistence?.removeAttachmentData(id: $0.id)
+        }
         drafts[key(sessionId)] = nil
         schedulePersist()
     }
 
     func clearAll() {
         for draft in drafts.values {
-            draft.attachments.forEach { uploader.cancel($0.id) }
+            draft.attachments.forEach {
+                uploader.cancel($0.id)
+                persistence?.removeAttachmentData(id: $0.id)
+            }
         }
         drafts = [:]
         schedulePersist()
     }
 
-    /// Writes pending unsent draft text immediately (called when backgrounding).
-    func flush() {
+    /// Writes pending unsent draft text AND attachment originals atomically to disk.
+    /// Returns `true` only when every draft text and attachment binary is confirmed durable on disk.
+    @discardableResult
+    func flush() -> Bool {
         persistTask?.cancel()
         persistTask = nil
-        guard let persistence else { return }
-        let snapshot = drafts.reduce(into: [String: String]()) { result, entry in
+        guard let persistence else { return true }
+
+        let textSnapshot = drafts.reduce(into: [String: String]()) { result, entry in
             let trimmed = entry.value.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 result[entry.key] = entry.value.text
             }
         }
-        persistence.save(snapshot)
+        var attachmentsOK = true
+        var attachmentSnapshot: [String: [PersistedDraftAttachment]] = [:]
+        for (draftKey, draft) in drafts where !draft.attachments.isEmpty {
+            var metas: [PersistedDraftAttachment] = []
+            for attachment in draft.attachments {
+                if let url = persistence.attachmentFileURL(for: attachment.id),
+                   !FileManager.default.fileExists(atPath: url.path) {
+                    if !persistence.saveAttachmentData(attachment.data, id: attachment.id) {
+                        attachmentsOK = false
+                    }
+                }
+                metas.append(PersistedDraftAttachment(
+                    id: attachment.id,
+                    name: attachment.name,
+                    mimeType: attachment.mimeType,
+                    isImage: attachment.isImage
+                ))
+            }
+            attachmentSnapshot[draftKey] = metas
+        }
+
+        let textsSaved = persistence.save(textSnapshot)
+        let metaSaved = persistence.saveAttachments(attachmentSnapshot)
+        return textsSaved && metaSaved && attachmentsOK
     }
 
     private func schedulePersist() {
@@ -358,8 +476,23 @@ final class DraftStore: DraftPreparing {
         }
     }
 
-    nonisolated static func thumbnail(_ data: Data) -> UIImage? {
-        guard let image = UIImage(data: data) else { return nil }
-        return image.preparingThumbnail(of: CGSize(width: 240, height: 240)) ?? image
+    /// Memory-safe thumbnail generation using `CGImageSourceCreateThumbnailAtIndex`
+    /// without decoding the full-resolution image bitmap into memory.
+    nonisolated static func thumbnail(_ data: Data, maxPixelSize: CGFloat = 240) -> UIImage? {
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+                return UIImage(data: data)?.preparingThumbnail(of: CGSize(width: maxPixelSize, height: maxPixelSize))
+            }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: false,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            ]
+            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return UIImage(cgImage: cgImage)
+            }
+            return UIImage(data: data)?.preparingThumbnail(of: CGSize(width: maxPixelSize, height: maxPixelSize))
+        }
     }
 }

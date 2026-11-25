@@ -327,4 +327,148 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertEqual(otherWindow.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已删除对话")).count, 0)
         XCTAssertTrue(otherMenu.label.contains("质能等价"))
     }
+
+    func testIPhoneExternalDeepLinkPreservesExistingDraft() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone non-overwriting deep link draft test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light", "-previewWelcome"])
+
+        let composer = app.textViews["composer.textField"].exists
+            ? app.textViews["composer.textField"]
+            : app.textFields["composer.textField"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 6))
+
+        composer.tap()
+        composer.typeText("OriginalUnsentDraft")
+        let originalValue = (composer.value as? String) ?? ""
+        XCTAssertTrue(originalValue.contains("OriginalUnsentDraft"), "Composer should hold user's original text")
+
+        // Trigger external deep link while user has unsent text without relaunching the app
+        XCUIDevice.shared.system.open(URL(string: "vitro://new?prompt=ExternalLinkPrompt")!)
+        let openConfirm = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if openConfirm.waitForExistence(timeout: 2) {
+            openConfirm.tap()
+        }
+
+        let switchedPredicate = NSPredicate(format: "value CONTAINS %@", "ExternalLinkPrompt")
+        let switchedExp = XCTNSPredicateExpectation(predicate: switchedPredicate, object: composer)
+        XCTAssertEqual(XCTWaiter.wait(for: [switchedExp], timeout: 6), .completed)
+
+        // Must NOT concatenate and must NOT pop a modal alert
+        XCTAssertEqual(app.alerts.count, 0, "External entry must not interrupt with a modal alert")
+        let externalValue = (composer.value as? String) ?? ""
+        XCTAssertFalse(externalValue.contains("OriginalUnsentDraft"), "External entry must not concatenate onto original draft")
+
+        // Original draft must remain recoverable via the inline restore pill
+        let restoreBtn = app.buttons["composer.restoreDraftButton"]
+        XCTAssertTrue(restoreBtn.waitForExistence(timeout: 5), "Inline restore pill must appear for preserved draft")
+        restoreBtn.tap()
+
+        let restoredPredicate = NSPredicate(format: "value CONTAINS %@", "OriginalUnsentDraft")
+        let restoredExp = XCTNSPredicateExpectation(predicate: restoredPredicate, object: composer)
+        XCTAssertEqual(XCTWaiter.wait(for: [restoredExp], timeout: 5), .completed)
+    }
+
+    func testIPadPerWindowNewChatDraftIsolation() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad per-window new-chat draft isolation test")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launchApp(extraArgs: ["-previewTheme", "light"])
+
+        func composerField(in window: XCUIElement) -> XCUIElement {
+            let tv = window.textViews["composer.textField"].firstMatch
+            return tv.exists ? tv : window.textFields["composer.textField"].firstMatch
+        }
+
+        // 1. Move Window 1 to New Chat and enter its own unsent draft.
+        let winA = app.windows.element(boundBy: 0)
+        XCTAssertTrue(winA.waitForExistence(timeout: 8))
+        let newChatA = winA.buttons["chat.newChatButton"].firstMatch
+        if newChatA.waitForExistence(timeout: 4), newChatA.isHittable {
+            newChatA.tap()
+        } else {
+            let sidebarNewA = winA.buttons["sidebar.newChatButton"].firstMatch
+            if sidebarNewA.waitForExistence(timeout: 4), sidebarNewA.isHittable {
+                sidebarNewA.tap()
+            }
+        }
+
+        let composerA = composerField(in: winA)
+        XCTAssertTrue(composerA.waitForExistence(timeout: 6))
+        composerA.tap()
+        composerA.typeText("AlphaWindowDraft")
+        XCTAssertTrue(((composerA.value as? String) ?? "").contains("AlphaWindowDraft"))
+
+        // Dismiss keyboard cleanly before opening a second window from the sidebar.
+        winA.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.18)).tap()
+
+        // 2. Open Window 2 via sidebar cell context menu (brings Window 2 to the front).
+        let sidebarCellText = winA.collectionViews.staticTexts["CAP 定理历史深度思考会话"].firstMatch
+        XCTAssertTrue(sidebarCellText.waitForExistence(timeout: 8))
+        sidebarCellText.press(forDuration: 1.0)
+
+        let openNewWinItem = app.buttons["在新窗口中打开"].firstMatch
+        XCTAssertTrue(openNewWinItem.waitForExistence(timeout: 6))
+        openNewWinItem.tap()
+
+        let twoWindows = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "windows.count >= 2"),
+            object: app
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [twoWindows], timeout: 8), .completed)
+
+        let allWindows = (0..<app.windows.count).map { app.windows.element(boundBy: $0) }
+        guard let window1 = allWindows.first(where: { ((composerField(in: $0).value as? String) ?? "").contains("AlphaWindowDraft") }),
+              let window2 = allWindows.first(where: {
+                  $0.buttons["chat.modelMenu"].firstMatch.exists
+                      && $0.buttons["chat.modelMenu"].firstMatch.label.contains("CAP 定理")
+              }) else {
+            XCTFail("Expected both Window 1 (AlphaWindowDraft) and newly opened Window 2 (CAP 定理)")
+            return
+        }
+
+        // 3. Switch frontmost Window 2 to New Chat as well -> both windows are now on New Chat.
+        let newChat2 = window2.buttons["chat.newChatButton"].firstMatch
+        if newChat2.waitForExistence(timeout: 4), newChat2.isHittable {
+            newChat2.tap()
+        } else {
+            let sidebarNew2 = window2.buttons["sidebar.newChatButton"].firstMatch
+            XCTAssertTrue(sidebarNew2.waitForExistence(timeout: 4))
+            sidebarNew2.tap()
+        }
+
+        let composer1 = composerField(in: window1)
+        let composer2 = composerField(in: window2)
+        XCTAssertTrue(composer1.waitForExistence(timeout: 6))
+        XCTAssertTrue(composer2.waitForExistence(timeout: 6))
+
+        // Window 2 must start with its own empty new-chat draft, NOT Window 1's AlphaWindowDraft.
+        XCTAssertTrue(((composer1.value as? String) ?? "").contains("AlphaWindowDraft"))
+        XCTAssertFalse(((composer2.value as? String) ?? "").contains("AlphaWindowDraft"),
+                       "Window 2 must NOT mirror Window 1's new-chat draft")
+
+        // 4. Type an independent draft in frontmost Window 2 -> Window 1 stays untouched.
+        composer2.tap()
+        composer2.typeText("BetaWindowDraft")
+
+        let val1AfterType2 = (composer1.value as? String) ?? ""
+        let val2AfterType2 = (composer2.value as? String) ?? ""
+        XCTAssertTrue(val2AfterType2.contains("BetaWindowDraft"), "Window 2 should hold BetaWindowDraft")
+        XCTAssertFalse(val2AfterType2.contains("AlphaWindowDraft"), "Window 2 must not contain Window 1's text")
+        XCTAssertTrue(val1AfterType2.contains("AlphaWindowDraft"), "Window 1 must keep AlphaWindowDraft")
+        XCTAssertFalse(val1AfterType2.contains("BetaWindowDraft"), "Window 1 must NOT mirror Window 2's text")
+
+        // 5. Sending from Window 2 clears ONLY Window 2's draft; Window 1 keeps AlphaWindowDraft intact.
+        let sendBtn2 = window2.buttons["composer.trailingActionButton"].firstMatch
+        XCTAssertTrue(sendBtn2.waitForExistence(timeout: 4))
+        sendBtn2.tap()
+
+        let win2Cleared = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "NOT (value CONTAINS %@)", "BetaWindowDraft"),
+            object: composer2
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [win2Cleared], timeout: 6), .completed)
+
+        let val1AfterSend2 = (composer1.value as? String) ?? ""
+        XCTAssertTrue(val1AfterSend2.contains("AlphaWindowDraft"),
+                      "Sending Window 2's draft must NOT clear Window 1's new-chat draft")
+    }
 }

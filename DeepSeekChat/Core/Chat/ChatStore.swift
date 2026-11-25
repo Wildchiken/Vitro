@@ -614,14 +614,20 @@ final class ChatStore {
 
     /// Sends the latest draft of a session; nil creates a new session inheriting current draft settings.
     @discardableResult
-    func send(from targetSessionId: String?) -> Bool {
-        sendReturningSessionId(from: targetSessionId, makeActive: true) != nil
+    func send(from targetSessionId: String?, draftKey: String? = nil) -> Bool {
+        sendReturningSessionId(from: targetSessionId, draftKey: draftKey, makeActive: true) != nil
     }
 
-    /// Sends the latest draft of a session and returns the target (or newly created) session identifier.
+    /// Sends the latest draft of a session (or explicit per-window `draftKey` when creating a new session)
+    /// and returns the target or newly created session identifier.
     @discardableResult
-    func sendReturningSessionId(from targetSessionId: String?, makeActive: Bool = true) -> String? {
-        guard !importingHistory, ready, let prepared = drafts.prepareDraft(targetSessionId) else { return nil }
+    func sendReturningSessionId(
+        from targetSessionId: String?,
+        draftKey: String? = nil,
+        makeActive: Bool = true
+    ) -> String? {
+        let resolvedDraftKey = draftKey ?? targetSessionId
+        guard !importingHistory, ready, let prepared = drafts.prepareDraft(resolvedDraftKey) else { return nil }
         let now = Date()
         var sessionId = targetSessionId ?? ""
         if let targetSessionId {
@@ -660,7 +666,7 @@ final class ChatStore {
             pendingFiles[sessionId, default: []] += prepared.files.map { StoredFile(id: $0.attachment.id, data: $0.data) }
         }
         persist(sessionId)
-        drafts.clearSent(targetSessionId)
+        drafts.clearSent(resolvedDraftKey)
         readAloud.stop()
         startStream(sessionId, reply: reply, request: StreamRequest(history: history, question: question))
         return sessionId

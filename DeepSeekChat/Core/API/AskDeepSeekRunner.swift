@@ -4,6 +4,7 @@ enum AskDeepSeekError: Error, Equatable, Sendable {
     case missingAPIKey
     case emptyQuestion
     case emptyResponse
+    case timedOut(thinking: Bool)
 }
 
 /// UI-free single-turn ask runner shared by Shortcuts (`AskDeepSeekIntent`) and unit tests.
@@ -17,7 +18,8 @@ enum AskDeepSeekRunner {
         customSystemPrompt: String,
         locale: AppLocale,
         location: UserLocation?,
-        client: any DeepSeekClientProtocol
+        client: any DeepSeekClientProtocol,
+        timeoutSeconds: TimeInterval? = nil
     ) async throws -> String {
         let trimmedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedQuestion.isEmpty else { throw AskDeepSeekError.emptyQuestion }
@@ -43,23 +45,49 @@ enum AskDeepSeekRunner {
             title: nil
         )
 
-        var reply = AssistantMessage(
-            id: IDGenerator.make(),
-            createdAt: now,
-            model: model,
-            thinking: thinking,
-            search: search,
-            prefix: true,
-            status: .pending,
-            blocks: []
-        )
-        var blockIndexes: [Int: Int] = [:]
-        for try await event in client.streamMessage(config, body: body) {
-            ReplyLogic.apply(event, to: &reply, now: Date(), blockIndexes: &blockIndexes)
+        let runStream: @Sendable () async throws -> String = {
+            var reply = AssistantMessage(
+                id: IDGenerator.make(),
+                createdAt: now,
+                model: model,
+                thinking: thinking,
+                search: search,
+                prefix: true,
+                status: .pending,
+                blocks: []
+            )
+            var blockIndexes: [Int: Int] = [:]
+            do {
+                for try await event in client.streamMessage(config, body: body) {
+                    try Task.checkCancellation()
+                    ReplyLogic.apply(event, to: &reply, now: Date(), blockIndexes: &blockIndexes)
+                }
+            } catch let urlError as URLError where urlError.code == .timedOut {
+                throw AskDeepSeekError.timedOut(thinking: thinking)
+            }
+            let answer = reply.replyText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !answer.isEmpty else { throw AskDeepSeekError.emptyResponse }
+            return answer
         }
 
-        let answer = reply.replyText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !answer.isEmpty else { throw AskDeepSeekError.emptyResponse }
-        return answer
+        guard let timeoutSeconds, timeoutSeconds > 0 else {
+            return try await runStream()
+        }
+
+        return try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask {
+                try await runStream()
+            }
+            group.addTask {
+                let ns = UInt64(max(1, timeoutSeconds * 1_000_000_000))
+                try await Task.sleep(nanoseconds: ns)
+                throw AskDeepSeekError.timedOut(thinking: thinking)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else {
+                throw AskDeepSeekError.emptyResponse
+            }
+            return first
+        }
     }
 }

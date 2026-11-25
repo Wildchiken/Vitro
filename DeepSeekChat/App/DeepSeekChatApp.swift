@@ -188,7 +188,7 @@ final class InitialLaunchEffects {
     }
 
     func applyIfNeeded(to windowSession: WindowSessionController) {
-        guard !consumed, windowSession.windowNumber == 1 else { return }
+        guard !consumed else { return }
         consumed = true
         if let searchQuery {
             windowSession.router.initialSidebarSearchQuery = searchQuery

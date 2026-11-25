@@ -59,7 +59,7 @@ struct FileCardView: View {
 // MARK: - Draft attachments (input bar)
 
 struct DraftAttachmentsRow: View {
-    var sessionId: String?
+    var draftKey: String
     var attachments: [DraftAttachment]
     @Environment(\.appContainer) private var container
     @Environment(\.windowSession) private var windowSession
@@ -113,14 +113,14 @@ struct DraftAttachmentsRow: View {
             }
             .onTapGesture {
                 if retryable {
-                    container.drafts.retry(attachment.id, in: sessionId)
+                    container.drafts.retry(attachment.id, in: draftKey)
                 } else if isError, let statusText {
                     windowSession.toast.show(statusText, style: .error)
                 }
             }
 
             Button {
-                container.drafts.remove(attachment.id, from: sessionId)
+                container.drafts.remove(attachment.id, from: draftKey)
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.headline)

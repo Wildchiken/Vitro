@@ -87,6 +87,9 @@
 
    选择 `DeepSeekChat` Scheme 运行即可。首次打开引导页（或进入 **设置 → 账户与 API**）填入 DeepSeek API Key 或兼容代理地址后即可开始使用。
 
+> [!IMPORTANT]
+> **从旧版本迁移数据**：由于开源版默认包名（Bundle ID）已更换为 `org.vitrochat.app`，安装新版后会使用独立沙盒容器，**不会自动迁移旧版数据**。请先在旧版应用中导出历史对话 ZIP 归档（**设置 → 数据与隐私 → 导出历史记录**），再在新版 Vitro 中导入该 ZIP，并重新填写 API Key（钥匙串数据无法跨包名继承）。
+
 ---
 
 ## 命令行检查与测试
@@ -97,7 +100,7 @@
 # 主 Target 全量 Swift 快速类型检查
 ./scripts/typecheck.sh
 
-# macOS 原生无 UI 单元测试套件（27 套：SSE、分支树、FTS5、ZIP32、Markdown、多窗口路由等）
+# macOS 原生无 UI 单元测试套件（30 套：SSE、分支树、FTS5、ZIP32、Markdown、多窗口路由与分享导入等）
 ./scripts/test.sh
 
 # 无签名完整构建 iOS 模拟器包（主应用 + Share Extension + Widgets Extension）
@@ -139,7 +142,7 @@ DeepSeekChat/
     WebRender/                内置离线 `KaTeX` 0.16.22 与 `Mermaid` 11.10.1 资源
 DeepSeekShareExtension/       系统分享扩展（支持图片/文档/网页通过 App Group 传回主应用）
 DeepSeekWidgetsExtension/     主屏/锁屏小组件与 iOS 18 控制中心控件
-Tests/                        27 套纯 Swift 单元测试入口
+Tests/                        30 套纯 Swift 单元测试入口
 DeepSeekChatUITests/          iPhone 与 iPad 端到端 UI 回归测试
 ```
 

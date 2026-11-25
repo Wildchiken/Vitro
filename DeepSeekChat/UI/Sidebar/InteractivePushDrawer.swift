@@ -75,6 +75,21 @@ extension View {
 
 // MARK: - Interactive iOS Push Drawer
 
+/// Clips horizontally to the container's leading/trailing bounds while leaving top and bottom
+/// safe areas unclipped so Liquid Glass toolbar buttons, soft scroll-edge fades behind the status
+/// bar, and full-height sidebar backgrounds never get sliced at the safe-area boundary.
+private struct HorizontalOnlyClipShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let verticalOverflow: CGFloat = 2000
+        return Path(CGRect(
+            x: rect.minX,
+            y: rect.minY - verticalOverflow,
+            width: rect.width,
+            height: rect.height + verticalOverflow * 2
+        ))
+    }
+}
+
 /// Interactive iOS push drawer: dragging right from anywhere on the chat canvas pushes the
 /// main content column rightward in lockstep while revealing the sidebar beside it, yielding
 /// immediately to horizontal scroll views (code blocks, tables, wide math) and active text selection.
@@ -138,7 +153,7 @@ struct PushDrawerContainer<Sidebar: View, Content: View>: View {
                 .offset(x: clampedOffset)
                 .zIndex(1)
         }
-        .clipped()
+        .clipShape(HorizontalOnlyClipShape())
         .background {
             DrawerPanGestureBridge(
                 isOpen: isOpen,

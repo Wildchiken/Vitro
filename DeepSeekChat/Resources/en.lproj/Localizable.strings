@@ -13,3 +13,7 @@
 "Please set up your API Key in Vitro Settings first." = "Please set up your API Key in Vitro Settings first.";
 "Question cannot be empty." = "Question cannot be empty.";
 "Vitro returned an empty response." = "Vitro returned an empty response.";
+"DeepThink took too long for Shortcuts and timed out. Turn off DeepThink in this shortcut, or open Vitro directly for long reasoning." = "DeepThink took too long for Shortcuts and timed out. Turn off DeepThink in this shortcut, or open Vitro directly for long reasoning.";
+"The request to Vitro timed out. Check your network or API endpoint and try again." = "The request to Vitro timed out. Check your network or API endpoint and try again.";
+"Open Vitro in a new chat." = "Open Vitro in a new chat.";
+"Open Vitro and start voice dictation." = "Open Vitro and start voice dictation.";

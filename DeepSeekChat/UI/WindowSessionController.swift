@@ -3,15 +3,14 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// Per-window navigation, presentation, toast, and reading-position controller so every
-/// iPadOS / iOS scene manages its own active chat and UI overlays without leaking across windows.
+/// Per-window navigation, presentation, toast, reading-position, and new-chat draft controller so every
+/// iPadOS / iOS scene manages its own active chat, unsent new-chat drafts, and UI overlays without leaking across windows.
 @MainActor
 @Observable
 final class WindowSessionController {
     static let openSessionActivityType = "\(Bundle.main.bundleIdentifier ?? "org.vitrochat.app").openSession"
 
     let id = UUID()
-    var windowNumber: Int = 1
     let router: AppRouter
     let toast: ToastCenter
 
@@ -19,17 +18,30 @@ final class WindowSessionController {
     var scrollAnchors: [String: String] = [:]
     var isSceneActive: Bool = false
     var lastFocusedAt: Date = Date()
+    var newChatDrafts: NewChatDraftStack
 
+    /// Set once an explicit navigation (notification tap, deep link, shortcut, share, user tap) has
+    /// targeted this window so initial bootstrap fallback restoration never overwrites it.
+    @ObservationIgnored var hasExplicitSessionNavigation: Bool = false
     @ObservationIgnored weak var sceneSession: UISceneSession?
     @ObservationIgnored var openSessionAction: ((String) -> Void)?
     @ObservationIgnored var openNewChatAction: ((_ prompt: String?, _ thinking: Bool?, _ search: Bool?, _ startVoice: Bool) -> Void)?
     @ObservationIgnored var openSettingsAction: ((AppRouter.SettingsPage) -> Void)?
 
-    init(activeSessionId: String? = nil) {
+    init(activeSessionId: String? = nil, windowDraftId: String = UUID().uuidString) {
         self.activeSessionId = activeSessionId
+        self.newChatDrafts = NewChatDraftStack(windowDraftId: windowDraftId)
         let windowToast = ToastCenter()
         self.toast = windowToast
         self.router = AppRouter(toast: windowToast)
+    }
+
+    var activeNewChatDraftKey: String {
+        newChatDrafts.activeKey
+    }
+
+    func draftKey(for sessionId: String?) -> String {
+        sessionId ?? newChatDrafts.activeKey
     }
 
     func bind(settings: AppSettings) {
@@ -53,6 +65,41 @@ final class WindowSessionController {
         for (sessionId, messageId) in decoded where scrollAnchors[sessionId] == nil {
             scrollAnchors[sessionId] = messageId
         }
+    }
+
+    func encodeNewChatDraftState() -> String {
+        newChatDrafts.encoded()
+    }
+
+    func restoreNewChatDraftState(from raw: String) {
+        guard let decoded = NewChatDraftStack.decoded(from: raw) else { return }
+        newChatDrafts = decoded
+    }
+
+    /// Returns a draft key suitable for an incoming external entry (deep link, Shortcut, Share):
+    /// reuses the active new-chat slot if empty; otherwise preserves the existing draft and opens a fresh slot.
+    @discardableResult
+    func prepareExternalEntryDraftKey(using drafts: DraftStore) -> String {
+        let currentHasContent = drafts.hasContent(for: newChatDrafts.activeKey)
+        return newChatDrafts.prepareForExternalEntry(currentHasContent: currentHasContent)
+    }
+
+    func preservedNewChatDraftKeys(using drafts: DraftStore) -> [String] {
+        newChatDrafts.nonEmptyPreservedKeys { drafts.hasContent(for: $0) }
+    }
+
+    @discardableResult
+    func switchToPreservedNewChatDraft(at index: Int? = nil, using drafts: DraftStore) -> String? {
+        let currentHasContent = drafts.hasContent(for: newChatDrafts.activeKey)
+        return newChatDrafts.restorePreservedDraft(
+            at: index,
+            currentHasContent: currentHasContent,
+            hasContent: { drafts.hasContent(for: $0) }
+        )
+    }
+
+    func handleNewChatDraftSent(using drafts: DraftStore) {
+        newChatDrafts.handleActiveDraftSent { drafts.hasContent(for: $0) }
     }
 }
 
@@ -121,7 +168,7 @@ struct SceneSessionReader: UIViewRepresentable {
 }
 
 /// Shared registry of live scene controllers used strictly for choosing the single target window
-/// when an external entry point (local notification tap, App Intent, Spotlight, fallback error) fires.
+/// when an external entry point (local notification tap, App Intent, Spotlight, Share, onboarding, fallback error) fires.
 @MainActor
 final class WindowRegistry {
     enum PendingLaunchRequest {
@@ -135,8 +182,11 @@ final class WindowRegistry {
     }
 
     private var entries: [Entry] = []
-    private var nextWindowNumber = 1
     private var pendingLaunchRequest: PendingLaunchRequest?
+    private var onboardingPolicy = OnboardingPresentationPolicy()
+    private var didClaimInitialFallbackSession = false
+    private var didClaimSpotlightSync = false
+    private var inFlightHandoffIds: Set<String> = []
 
     private func liveWindows() -> [WindowSessionController] {
         entries.removeAll { $0.window == nil }
@@ -146,8 +196,6 @@ final class WindowRegistry {
     func register(_ window: WindowSessionController) {
         let existing = liveWindows()
         if existing.contains(where: { $0.id == window.id }) { return }
-        window.windowNumber = nextWindowNumber
-        nextWindowNumber += 1
         window.lastFocusedAt = Date()
         entries.append(Entry(window: window))
     }
@@ -194,6 +242,42 @@ final class WindowRegistry {
         return pendingLaunchRequest
     }
 
+    /// Claims first-run onboarding strictly once across the app for the currently active foreground window.
+    func claimOnboardingIfNeeded(for window: WindowSessionController, settings: AppSettings) -> Bool {
+        if liveWindows().contains(where: { $0.router.showOnboarding }) {
+            return false
+        }
+        return onboardingPolicy.claimWindowIfNeeded(
+            candidateId: window.id,
+            windows: snapshots(),
+            hasAPIKey: settings.hasAPIKey,
+            hasSeenOnboarding: settings.hasSeenOnboarding
+        )
+    }
+
+    /// One-shot claim so only the first bootstrapping window without explicit/restored session state
+    /// inherits the fallback last-active session, without privileging a hardcoded window number.
+    func claimInitialFallbackSession() -> Bool {
+        guard !didClaimInitialFallbackSession else { return false }
+        didClaimInitialFallbackSession = true
+        return true
+    }
+
+    /// One-shot claim for background CoreSpotlight synchronization.
+    func claimSpotlightSync() -> Bool {
+        guard !didClaimSpotlightSync else { return false }
+        didClaimSpotlightSync = true
+        return true
+    }
+
+    func beginHandoffImport(_ id: String) -> Bool {
+        inFlightHandoffIds.insert(id).inserted
+    }
+
+    func endHandoffImport(_ id: String) {
+        inFlightHandoffIds.remove(id)
+    }
+
     /// Routes a notification tap to at most ONE window:
     /// prefers a window already showing `sessionId`, otherwise the foreground/most-recent window.
     func routeNotificationOpenSession(_ sessionId: String, store: ChatStore) {
@@ -202,6 +286,7 @@ final class WindowRegistry {
             pendingLaunchRequest = .openSession(sessionId)
             return
         }
+        target.hasExplicitSessionNavigation = true
         markFocused(target)
         if let action = target.openSessionAction {
             action(sessionId)
@@ -215,7 +300,7 @@ final class WindowRegistry {
         activateScene(for: target)
     }
 
-    /// Routes a new-chat / voice-ask request (from AppIntents or Shortcuts) to the single foreground window.
+    /// Routes a new-chat / voice-ask request (from AppIntents, Control Center, or Shortcuts) to the single foreground window.
     func routeNewChat(
         prompt: String?,
         thinking: Bool?,
@@ -227,6 +312,7 @@ final class WindowRegistry {
             pendingLaunchRequest = .newChat(prompt: prompt, thinking: thinking, search: search, startVoice: startVoice)
             return
         }
+        target.hasExplicitSessionNavigation = true
         markFocused(target)
         if let action = target.openNewChatAction {
             action(prompt, thinking, search, startVoice)
@@ -238,7 +324,8 @@ final class WindowRegistry {
             target.router.drawerOpen = false
             target.activeSessionId = nil
             if let trimmed = prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
-                container.drafts.setText(trimmed, for: nil)
+                let targetKey = target.prepareExternalEntryDraftKey(using: container.drafts)
+                container.drafts.setText(trimmed, for: targetKey)
             }
             if startVoice {
                 target.router.requestVoiceInput()

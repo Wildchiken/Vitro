@@ -13,3 +13,7 @@
 "Please set up your API Key in Vitro Settings first." = "请先在 Vitro 设置中配置 API Key。";
 "Question cannot be empty." = "问题不能为空。";
 "Vitro returned an empty response." = "Vitro 返回了空内容。";
+"DeepThink took too long for Shortcuts and timed out. Turn off DeepThink in this shortcut, or open Vitro directly for long reasoning." = "深度思考耗时较长，已超出快捷指令的等待时限。建议在快捷指令中关闭「深度思考」，或直接打开 Vitro 进行长推理。";
+"The request to Vitro timed out. Check your network or API endpoint and try again." = "请求超时，请检查网络连接或 API 服务状态后重试。";
+"Open Vitro in a new chat." = "打开 Vitro 并开启新对话。";
+"Open Vitro and start voice dictation." = "打开 Vitro 并直接开始语音提问。";
