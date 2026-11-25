@@ -471,4 +471,23 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertTrue(val1AfterSend2.contains("AlphaWindowDraft"),
                       "Sending Window 2's draft must NOT clear Window 1's new-chat draft")
     }
+
+    func testRemoteMarkdownImagesDoNotAutoLoad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone remote image tap-to-load guard test")
+        let app = launchApp(extraArgs: ["-previewLocale", "en-US", "-previewTheme", "light", "-previewRemoteImageCheck"])
+
+        let placeholder = app.buttons["markdown.remoteImage.placeholder"].firstMatch
+        XCTAssertTrue(placeholder.waitForExistence(timeout: 8))
+        XCTAssertTrue(placeholder.label.contains("Architecture diagram"))
+        XCTAssertTrue(placeholder.label.contains("cdn.example.invalid"))
+
+        let blocked = app.otherElements["markdown.remoteImage.blocked"].firstMatch
+        XCTAssertTrue(blocked.waitForExistence(timeout: 4))
+        XCTAssertTrue(blocked.label.contains("Insecure pixel"))
+        XCTAssertTrue(blocked.label.contains("insecure.example.invalid"))
+
+        let counter = app.otherElements["debug.remoteImageRequestCount"].firstMatch
+        XCTAssertTrue(counter.waitForExistence(timeout: 4))
+        XCTAssertEqual(counter.label, "remoteImageRequests=0")
+    }
 }

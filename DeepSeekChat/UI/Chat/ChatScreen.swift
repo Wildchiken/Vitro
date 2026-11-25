@@ -17,6 +17,9 @@ struct ChatScreen: View {
     @State private var exportedFile: ExportedChatFile?
     @State private var exportTempDir: URL?
     @State private var screenWidth: CGFloat = 393
+#if DEBUG
+    @State private var debugRemoteImageRequests = RemoteImageLoader.shared.debugRequestCount
+#endif
 
     private var store: ChatStore { container.chatStore }
     private var router: AppRouter { windowSession.router }
@@ -66,6 +69,20 @@ struct ChatScreen: View {
                         bottomDock(sessionId: sessionId)
                     }
             }
+
+#if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-previewRemoteImageCheck") {
+                Color.clear
+                    .frame(width: 2, height: 2)
+                    .allowsHitTesting(false)
+                    .accessibilityElement()
+                    .accessibilityIdentifier("debug.remoteImageRequestCount")
+                    .accessibilityLabel("remoteImageRequests=\(debugRemoteImageRequests)")
+                    .onReceive(NotificationCenter.default.publisher(for: RemoteImageLoader.debugRequestRecordedNotification)) { _ in
+                        debugRemoteImageRequests = RemoteImageLoader.shared.debugRequestCount
+                    }
+            }
+#endif
         }
         .onGeometryChange(for: CGSize.self) { proxy in
             CGSize(width: proxy.size.width, height: proxy.frame(in: .global).minY)

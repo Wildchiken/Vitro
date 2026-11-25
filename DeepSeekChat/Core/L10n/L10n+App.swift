@@ -143,7 +143,7 @@ extension L10n {
         "dataAndBackup": "数据与备份",
         "sessionsCount": "当前已保存 {count} 段本地对话。",
         "generalSection": "通用",
-        "generalSectionFooter": "主题切换实时生效；位置信息仅在开启智能搜索时用于本地化检索。",
+        "generalSectionFooter": "主题切换实时生效；如设置地区或城市，将在对话请求上下文中一并发送（不限于联网搜索）。",
         "connectionSection": "连接",
         "dataSectionFooter": "当前已保存 {count} 段本地对话。导出格式兼容 DeepSeek 官方 v3 ZIP 归档。",
         "openSourceLicenses": "开源许可",
@@ -212,7 +212,7 @@ extension L10n {
         "notificationsStatusOff": "未开启",
         "notificationsEnableAction": "开启通知提醒",
         "notificationsOpenSystemSettings": "在系统设置中开启",
-        "dataPrivacyNote": "没有自建服务器。对话保存在本机，API Key 存入系统钥匙串；消息、附件与录音只发送到你配置的 API 地址，联网搜索结果会直接向引用站点拉取图标。",
+        "dataPrivacyNote": "没有自建服务器。对话保存在本机，API Key 存入系统钥匙串；对话、附件、录音以及可选的地区位置信息（设置后随对话上下文发送，不限于联网搜索）只会发送到你配置的 API 地址。来源图标仅从来源网站同一主机加载；回答中的远程图片不会自动请求，仅在你点击后通过 HTTPS 加载。",
         "sessionCountFormat": "{count} 段对话",
         "notificationPrimerMessage": "开启通知后，在后台生成回复完成时会自动提醒你",
         "notificationPrimerEnable": "开启",
@@ -229,6 +229,11 @@ extension L10n {
         "savedDraftsCount": "已保留 {count} 份草稿",
         "savedDraftAttachmentsOnly": "{count} 个附件",
         "shareImportPersistFailed": "暂无法保存导入的分享内容，已保留在共享区，请稍后重试",
+        "remoteImageDefaultAlt": "远程图片",
+        "remoteImageTapToLoad": "点击加载图片",
+        "remoteImageLoading": "正在加载图片…",
+        "remoteImageLoadFailed": "加载失败，点击重试",
+        "remoteImageHTTPSOnly": "仅支持通过 HTTPS 加载远程图片",
     ]
 
     static let appEn: [String: String] = [
@@ -372,7 +377,7 @@ extension L10n {
         "dataAndBackup": "Data & Backup",
         "sessionsCount": "{count} local conversations stored on this device.",
         "generalSection": "General",
-        "generalSectionFooter": "Theme changes apply immediately. Location is only used to localize web search results.",
+        "generalSectionFooter": "Theme changes apply immediately. If a location is set, your selected region or city is included in outgoing chat requests even when web search is off.",
         "connectionSection": "Connection",
         "dataSectionFooter": "{count} local chats saved. Export uses the DeepSeek v3 ZIP archive format.",
         "openSourceLicenses": "Open Source Licenses",
@@ -441,7 +446,7 @@ extension L10n {
         "notificationsStatusOff": "Off",
         "notificationsEnableAction": "Enable Notifications",
         "notificationsOpenSystemSettings": "Open Settings",
-        "dataPrivacyNote": "No backend server. Chats stay on device and API keys are stored in Keychain. Messages, attachments, and audio go only to your configured API endpoint; web search citations fetch favicons directly from cited sites.",
+        "dataPrivacyNote": "No backend server. Chats stay on device and API keys are stored in Keychain. Conversations, attachments, audio, and (if set) your selected region or city go only to your configured API endpoint, even when web search is off. Source favicons load only from each source's own host without cross-host redirects; remote images in replies load over HTTPS only after you tap.",
         "sessionCountFormat": "{count} chats",
         "notificationPrimerMessage": "Enable notifications to get alerted when a reply finishes in the background",
         "notificationPrimerEnable": "Enable",
@@ -458,5 +463,10 @@ extension L10n {
         "savedDraftsCount": "{count} saved drafts",
         "savedDraftAttachmentsOnly": "{count} attachment(s)",
         "shareImportPersistFailed": "Couldn't save the shared content yet; it remains queued for retry",
+        "remoteImageDefaultAlt": "Remote image",
+        "remoteImageTapToLoad": "Tap to load image",
+        "remoteImageLoading": "Loading image…",
+        "remoteImageLoadFailed": "Failed to load, tap to retry",
+        "remoteImageHTTPSOnly": "Only HTTPS remote images can be loaded",
     ]
 }

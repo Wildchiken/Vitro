@@ -359,21 +359,7 @@ final class FaviconCache {
     }
 
     static func faviconURL(for source: Source) -> URL? {
-        if let icon = source.siteIcon,
-           let url = URL(string: icon),
-           let scheme = url.scheme?.lowercased(),
-           scheme == "http" || scheme == "https",
-           url.host?.isEmpty == false {
-            return url
-        }
-        guard let pageURL = URL(string: source.url),
-              let host = pageURL.host,
-              !host.isEmpty else { return nil }
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = host
-        components.path = "/favicon.ico"
-        return components.url
+        FaviconPolicy.resolve(for: source)?.url
     }
 
     func image(for source: Source) -> UIImage? {
@@ -382,17 +368,27 @@ final class FaviconCache {
     }
 
     func load(for source: Source) async {
-        guard let url = Self.faviconURL(for: source) else { return }
+        guard let resolved = FaviconPolicy.resolve(for: source) else { return }
+        let url = resolved.url
         guard images[url] == nil, !inFlight.contains(url), !failed.contains(url) else { return }
         inFlight.insert(url)
         defer { inFlight.remove(url) }
 
         var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 4)
         request.setValue("image/png,image/x-icon,image/*;q=0.8", forHTTPHeaderField: "Accept")
+        let redirectDelegate = SameHostRedirectDelegate(
+            expectedHost: resolved.expectedHost,
+            allowHTTP: resolved.allowHTTP
+        )
 
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: redirectDelegate)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                failed.insert(url)
+                return
+            }
+            if let finalURL = response.url,
+               FaviconPolicy.normalizedHost(of: finalURL) != resolved.expectedHost {
                 failed.insert(url)
                 return
             }

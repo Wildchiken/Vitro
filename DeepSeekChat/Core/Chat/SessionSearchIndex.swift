@@ -240,10 +240,7 @@ actor SessionSearchIndex {
     }
 
     static func makeSnippet(from text: String, terms: [String]) -> String {
-        let normalized = text
-            .components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
+        let normalized = Session.stripMarkdownForPreview(text)
         guard !normalized.isEmpty else { return "" }
 
         var matchRange: Range<String.Index>?
@@ -266,7 +263,7 @@ actor SessionSearchIndex {
         }
 
         let end = normalized.index(start, offsetBy: 92, limitedBy: normalized.endIndex) ?? normalized.endIndex
-        var snippet = String(normalized[start..<end])
+        var snippet = String(normalized[start..<end]).trimmingCharacters(in: .whitespaces)
         if start > normalized.startIndex { snippet = "…" + snippet }
         if end < normalized.endIndex { snippet += "…" }
         return snippet

@@ -280,25 +280,55 @@ struct Session: Codable, Hashable, Identifiable, Sendable {
         let cleaned = Self.stripMarkdownForPreview(rawText)
         guard !cleaned.isEmpty else { return nil }
         if cleaned.count > 120 {
-            return String(cleaned.prefix(119)) + "…"
+            let prefix = String(cleaned.prefix(119)).trimmingCharacters(in: .whitespaces)
+            return prefix + "…"
         }
         return cleaned
     }
 
-    private static func stripMarkdownForPreview(_ raw: String) -> String {
+    static func stripMarkdownForPreview(_ raw: String) -> String {
         var text = raw
         text = text.replacingOccurrences(of: #"\[citation:\d+\]"#, with: "", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"\[([^\]]+)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
         text = text.replacingOccurrences(of: #"```[^\n]*"#, with: " ", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"(^|\n)\s{0,3}(#{1,6}\s*|>\s*|[-*+]\s+|\d+\.\s+)"#, with: "$1", options: .regularExpression)
+        text = text.replacingOccurrences(
+            of: #"(?m)^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$"#,
+            with: " ",
+            options: .regularExpression
+        )
+        text = text.replacingOccurrences(
+            of: #"(?m)^\s{0,3}(?:[-*_]\s*){3,}$"#,
+            with: " ",
+            options: .regularExpression
+        )
+        text = text.replacingOccurrences(of: #"(^|\n)\s{0,3}(#{1,6}\s+|>\s*|[-*+]\s+|\d+\.\s+)"#, with: "$1", options: .regularExpression)
         text = text.replacingOccurrences(of: "**", with: "")
         text = text.replacingOccurrences(of: "__", with: "")
         text = text.replacingOccurrences(of: "~~", with: "")
         text = text.replacingOccurrences(of: "$$", with: "")
         text = text.replacingOccurrences(of: "$", with: "")
         text = text.replacingOccurrences(of: "`", with: "")
+        text = text.replacingOccurrences(of: #"(?<!\*)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)"#, with: "$1", options: .regularExpression)
         text = text.replacingOccurrences(of: "|", with: " ")
-        return text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        var collapsed = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+
+        let cjkPunct = "\u{3001}-\u{301F}\u{FF01}-\u{FF0F}\u{FF1A}-\u{FF20}\u{FF3B}-\u{FF40}\u{FF5B}-\u{FF60}"
+        collapsed = collapsed.replacingOccurrences(
+            of: "(?<=[\\p{Han}" + cjkPunct + "]) (?=[\\p{Han}" + cjkPunct + "])",
+            with: "",
+            options: .regularExpression
+        )
+        collapsed = collapsed.replacingOccurrences(
+            of: "(?<=[" + cjkPunct + "]) ",
+            with: "",
+            options: .regularExpression
+        )
+        collapsed = collapsed.replacingOccurrences(
+            of: " (?=[" + cjkPunct + "])",
+            with: "",
+            options: .regularExpression
+        )
+        return collapsed
     }
 }
 

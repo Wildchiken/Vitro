@@ -335,45 +335,194 @@ private struct MarkdownImageView: View {
     var urlString: String
     var alt: String
 
+    @State private var loadState: RemoteImageLoadState = .idle
+    @State private var decodedImage: UIImage?
+    @State private var loadTask: Task<Void, Never>?
+
+    private var trimmedAlt: String {
+        alt.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var displayTitle: String {
+        trimmedAlt.isEmpty ? tr("remoteImageDefaultAlt") : trimmedAlt
+    }
+
+    private var displayHost: String {
+        RemoteImagePolicy.displayHost(for: urlString)
+    }
+
+    private var httpsURL: URL? {
+        RemoteImagePolicy.validatedHTTPSURL(urlString)
+    }
+
     var body: some View {
-        if let url = safeWebURL(urlString) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case let .success(image):
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 480)
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                case .failure:
-                    altLabel
-                case .empty:
-                    HStack(spacing: 6) {
-                        ProgressView().controlSize(.small)
-                        if !alt.isEmpty { Text(alt).font(.caption).foregroundStyle(Color.secondaryText) }
-                    }
-                    .padding(10)
-                    .background(Color.subtleFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                @unknown default:
-                    EmptyView()
-                }
+        Group {
+            if httpsURL == nil {
+                blockedCard
+            } else if case .loaded = loadState, let decodedImage {
+                loadedImageView(decodedImage)
+            } else {
+                tapToLoadButton
             }
-        } else {
-            altLabel
+        }
+        .onChange(of: urlString) { _, _ in
+            resetState()
+        }
+        .onDisappear {
+            loadTask?.cancel()
+            loadTask = nil
+            if loadState == .loading {
+                loadState = .idle
+            }
         }
     }
 
-    private var altLabel: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "photo").foregroundStyle(Color.secondaryText)
-            Text(alt.isEmpty ? urlString : alt)
-                .font(.caption)
-                .foregroundStyle(Color.secondaryText)
-                .lineLimit(2)
+    private func loadedImageView(_ image: UIImage) -> some View {
+        VStack(alignment: .leading, spacing: DSSpacing.xs) {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 480)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            if !trimmedAlt.isEmpty {
+                Text(trimmedAlt)
+                    .font(DSFont.caption)
+                    .foregroundStyle(Color.secondaryText)
+            }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color.subtleFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var tapToLoadButton: some View {
+        let isLoading = (loadState == .loading)
+        let isFailed = (loadState == .failed)
+        let actionText = if isLoading {
+            tr("remoteImageLoading")
+        } else if isFailed {
+            tr("remoteImageLoadFailed")
+        } else {
+            tr("remoteImageTapToLoad")
+        }
+        let subtitle = displayHost.isEmpty ? actionText : "\(displayHost) · \(actionText)"
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+        return Button {
+            startLoad()
+        } label: {
+            cardContent(
+                iconName: isFailed ? "exclamationmark.triangle" : "photo",
+                isLoading: isLoading,
+                subtitle: subtitle,
+                isError: isFailed,
+                cardShape: cardShape
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
+        .accessibilityIdentifier("markdown.remoteImage.placeholder")
+    }
+
+    private var blockedCard: some View {
+        let subtitle = displayHost.isEmpty
+            ? tr("remoteImageHTTPSOnly")
+            : "\(displayHost) · \(tr("remoteImageHTTPSOnly"))"
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+        return cardContent(
+            iconName: "lock.slash",
+            isLoading: false,
+            subtitle: subtitle,
+            isError: false,
+            cardShape: cardShape
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("markdown.remoteImage.blocked")
+    }
+
+    private func cardContent(
+        iconName: String,
+        isLoading: Bool,
+        subtitle: String,
+        isError: Bool,
+        cardShape: RoundedRectangle
+    ) -> some View {
+        HStack(spacing: DSSpacing.sm) {
+            Group {
+                if isLoading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: iconName)
+                        .foregroundStyle(isError ? Color.errorText : Color.secondaryText)
+                }
+            }
+            .frame(width: 22, height: 22)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayTitle)
+                    .font(DSFont.meta.weight(.medium))
+                    .foregroundStyle(Color.primaryText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+
+                Text(subtitle)
+                    .font(DSFont.caption)
+                    .foregroundStyle(isError ? Color.errorText : Color.secondaryText)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, DSSpacing.md)
+        .padding(.vertical, DSSpacing.sm + 2)
+        .frame(maxWidth: 420, alignment: .leading)
+        .background(isError ? Color.errorFill : Color.subtleFill, in: cardShape)
+        .overlay(
+            cardShape.stroke(
+                isError ? Color.errorText.opacity(0.3) : Color.hairline,
+                lineWidth: 0.75
+            )
+        )
+        .contentShape(cardShape)
+    }
+
+    private func startLoad() {
+        guard httpsURL != nil, loadState != .loading else { return }
+        loadTask?.cancel()
+        loadState = .loading
+        let targetURL = urlString
+        loadTask = Task {
+            let result = await RemoteImageLoader.shared.load(urlString: targetURL)
+            guard !Task.isCancelled else { return }
+            switch result {
+            case let .loaded(data):
+                if let image = UIImage(data: data) {
+                    decodedImage = image
+                    loadState = .loaded(data)
+                } else {
+                    decodedImage = nil
+                    loadState = .failed
+                }
+            case .blockedNonHTTPS:
+                decodedImage = nil
+                loadState = .blockedNonHTTPS
+            case .failed:
+                decodedImage = nil
+                loadState = .failed
+            case .idle:
+                decodedImage = nil
+                loadState = .idle
+            case .loading:
+                break
+            }
+            loadTask = nil
+        }
+    }
+
+    private func resetState() {
+        loadTask?.cancel()
+        loadTask = nil
+        decodedImage = nil
+        loadState = .idle
     }
 }
 

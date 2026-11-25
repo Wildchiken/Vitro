@@ -11,6 +11,9 @@ struct DeepSeekChatApp: App {
         #if DEBUG
         let config = Self.parsePreviewArguments()
         if let config {
+            if config.remoteImageCheck {
+                RemoteImageLoader.shared.resetDebugStats()
+            }
             AppSettings.shared.locale = config.locale
             let previewContainer = AppContainer.preview(
                 hasAPIKey: config.hasAPIKey,
@@ -18,7 +21,8 @@ struct DeepSeekChatApp: App {
                 locale: config.locale,
                 theme: config.theme,
                 emptySessions: config.emptySessions,
-                showcase: config.showcase
+                showcase: config.showcase,
+                remoteImageCheck: config.remoteImageCheck
             )
             if config.cleanComposer {
                 previewContainer.settings.thinking = false
@@ -117,6 +121,7 @@ struct DeepSeekChatApp: App {
         var emptySessions = false
         var forceThinking = false
         var showcase = false
+        var remoteImageCheck = false
     }
 
     private static func parsePreviewArguments() -> PreviewLaunchConfig? {
@@ -156,6 +161,10 @@ struct DeepSeekChatApp: App {
         if args.contains("-previewEmptySessions") { config.emptySessions = true }
         if args.contains("-previewThinking") { config.forceThinking = true }
         if args.contains("-previewShowcase") { config.showcase = true }
+        if args.contains("-previewRemoteImageCheck") {
+            config.remoteImageCheck = true
+            config.activeSessionIndex = 0
+        }
         if let idx = args.firstIndex(of: "-previewSessionIndex"), idx + 1 < args.count,
            let parsedIndex = Int(args[idx + 1]) {
             config.activeSessionIndex = parsedIndex

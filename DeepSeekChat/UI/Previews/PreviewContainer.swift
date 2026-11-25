@@ -188,7 +188,8 @@ extension AppContainer {
         locale: AppLocale = .zhCN,
         theme: ThemePreference = .system,
         emptySessions: Bool = false,
-        showcase: Bool = false
+        showcase: Bool = false,
+        remoteImageCheck: Bool = false
     ) -> AppContainer {
         AppSettings.shared.locale = locale
         let suiteName = "io.github.wildchiken.vitro.preview.\(UUID().uuidString)"
@@ -209,7 +210,9 @@ extension AppContainer {
 
         let client = PreviewDeepSeekClient(includeBalance: !showcase)
         let sessions: [Session]
-        if emptySessions {
+        if remoteImageCheck {
+            sessions = [PreviewFixtures.remoteImageCheckSession(locale: locale)]
+        } else if emptySessions {
             sessions = []
         } else if showcase {
             sessions = PreviewFixtures.showcaseSessions(locale: locale)
@@ -285,11 +288,53 @@ enum PreviewFixtures {
         ]
     }
 
+    static func remoteImageCheckSession(now: Date = Date(), locale: AppLocale = .enUS) -> Session {
+        let uId = "remote-img-u1"
+        let aId = "remote-img-a1"
+        let user = UserMessage(
+            id: uId,
+            content: locale == .zhCN ? "展示架构图链接" : "Show the architecture diagram link",
+            files: [],
+            createdAt: now.addingTimeInterval(-30),
+            parentId: nil,
+            selectedChildId: aId
+        )
+        let reply = AssistantMessage(
+            id: aId,
+            createdAt: now,
+            model: "deepseek-chat",
+            thinking: false,
+            search: false,
+            prefix: true,
+            status: .done,
+            blocks: [.text(TextPart(text: """
+            Here is the requested diagram:
+
+            ![Architecture diagram](https://cdn.example.invalid/diagram.png)
+
+            ![Insecure pixel](http://insecure.example.invalid/pixel.png)
+            """))],
+            stopReason: .endTurn,
+            parentId: uId,
+            selectedChildId: nil
+        )
+        return Session(
+            id: "preview-remote-image-check",
+            title: "Remote Images",
+            createdAt: now.addingTimeInterval(-30),
+            updatedAt: now,
+            messages: [.user(user), .assistant(reply)],
+            rootMessageId: uId
+        )
+    }
+
     private static func showcaseWeekendTripSession(now: Date, locale: AppLocale) -> Session {
         let isEnglish = (locale == .enUS)
         let uId = "show-trip-u1"
         let altId = "show-trip-a1"
         let mainId = "show-trip-a2"
+        let u2Id = "show-trip-u2"
+        let a3Id = "show-trip-a3"
 
         let user = UserMessage(
             id: uId,
@@ -297,14 +342,14 @@ enum PreviewFixtures {
                 ? "Plan a relaxed 2-day weekend in Kyoto with scenic walks, good coffee, and a simple schedule."
                 : "帮我安排一个轻松的杭州两日周末游，少打卡、多散步，给一张简明时间表。",
             files: [],
-            createdAt: now.addingTimeInterval(-120),
+            createdAt: now.addingTimeInterval(-180),
             parentId: nil,
             selectedChildId: mainId
         )
 
         let altReply = AssistantMessage(
             id: altId,
-            createdAt: now.addingTimeInterval(-110),
+            createdAt: now.addingTimeInterval(-170),
             model: "deepseek-flash",
             thinking: true,
             search: false,
@@ -313,8 +358,8 @@ enum PreviewFixtures {
             blocks: [
                 .thinking(ThinkingPart(
                     thinking: isEnglish ? "Outline a compact two-day walking route." : "先整理一版精简的两日步行路线。",
-                    startedAt: now.addingTimeInterval(-114),
-                    endedAt: now.addingTimeInterval(-111)
+                    startedAt: now.addingTimeInterval(-174),
+                    endedAt: now.addingTimeInterval(-171)
                 )),
                 .text(TextPart(text: isEnglish
                     ? "Day 1: Higashiyama & Philosopher's Path. Day 2: Arashiyama riverside & Kamo River."
@@ -357,7 +402,7 @@ enum PreviewFixtures {
 
         let mainReply = AssistantMessage(
             id: mainId,
-            createdAt: now.addingTimeInterval(-60),
+            createdAt: now.addingTimeInterval(-120),
             model: "deepseek-flash",
             thinking: true,
             search: false,
@@ -368,14 +413,54 @@ enum PreviewFixtures {
                     thinking: isEnglish
                         ? "Group nearby sights into two walkable days with morning coffee stops and avoid cross-city transit."
                         : "把景点按相邻步行片区拆成两天，优先安静步道并避开周末景区拥堵路段。",
-                    startedAt: now.addingTimeInterval(-66),
-                    endedAt: now.addingTimeInterval(-62)
+                    startedAt: now.addingTimeInterval(-126),
+                    endedAt: now.addingTimeInterval(-122)
                 )),
                 .text(TextPart(text: replyMarkdown))
             ],
             stopReason: .endTurn,
             usage: MessageUsage(inputTokens: 84, cacheCreationInputTokens: 0, cacheReadInputTokens: 0, outputTokens: 218),
             parentId: uId,
+            selectedChildId: u2Id
+        )
+
+        let followUpUser = UserMessage(
+            id: u2Id,
+            content: isEnglish
+                ? "What if it rains on Sunday morning? Any cozy indoor stops for coffee and books?"
+                : "如果周日上午刚好下雨，附近有哪些安静室内去处可以喝咖啡逛书店？",
+            files: [],
+            createdAt: now.addingTimeInterval(-60),
+            parentId: mainId,
+            selectedChildId: a3Id
+        )
+
+        let followUpMarkdown = isEnglish
+            ? """
+            Swap the riverside walk for two covered stops along the Kamo corridor:
+
+            - **Morning coffee & books**: Browse art magazines at Okazaki's museum bookshop, then settle into a wooden machiya roaster off Shirakawa canal with a washed pour-over.
+            - **Afternoon covered stroll**: Take the subway one stop to Teramachi Arcade—stay under the glass canopy for stationery shops, ceramics, and warm matchas.
+            """
+            : """
+            可以顺着运河和地铁站换成两处室内安排，全程几乎不用淋雨：
+
+            - **上午书店与手冲**：先去小河公园仓房书店翻阅画册，再到隔壁沿河咖啡馆点一杯浅烘手冲看雨景。
+            - **午后城市散步**：乘地铁到凤起路站，串逛独立书店与手工器皿店；雨势转小后顺道吃一碗热汤面再返程。
+            """
+
+        let followUpReply = AssistantMessage(
+            id: a3Id,
+            createdAt: now,
+            model: "deepseek-flash",
+            thinking: false,
+            search: false,
+            prefix: true,
+            status: .done,
+            blocks: [.text(TextPart(text: followUpMarkdown))],
+            stopReason: .endTurn,
+            usage: MessageUsage(inputTokens: 120, cacheCreationInputTokens: 0, cacheReadInputTokens: 64, outputTokens: 142),
+            parentId: u2Id,
             selectedChildId: nil
         )
 
@@ -384,7 +469,13 @@ enum PreviewFixtures {
             title: isEnglish ? "Kyoto Weekend" : "杭州周末路线",
             createdAt: now.addingTimeInterval(-180),
             updatedAt: now,
-            messages: [.user(user), .assistant(altReply), .assistant(mainReply)],
+            messages: [
+                .user(user),
+                .assistant(altReply),
+                .assistant(mainReply),
+                .user(followUpUser),
+                .assistant(followUpReply)
+            ],
             rootMessageId: uId,
             pinned: true,
             model: "deepseek-flash",
@@ -401,8 +492,8 @@ enum PreviewFixtures {
         let user = UserMessage(
             id: uId,
             content: isEnglish
-                ? "Why does light form bright and dark bands in a double-slit experiment? Explain with the formula and a short Python snippet."
-                : "为什么光通过双缝会出现明暗条纹？用公式和一段简短的 Python 代码说明。",
+                ? "Why does double-slit light form bright and dark bands?"
+                : "为什么光通过双缝会出现明暗干涉条纹？",
             files: [],
             createdAt: now.addingTimeInterval(-90),
             parentId: nil,
@@ -411,48 +502,38 @@ enum PreviewFixtures {
 
         let replyMarkdown = isEnglish
             ? """
-            Light waves passing through two narrow slits overlap on the screen. Where their path difference is a whole wavelength, waves reinforce into a bright fringe: $d \\sin\\theta = m\\lambda$.
+            Waves from the two slits meet with a path difference: constructive bright bands obey $d \\sin\\theta = m\\lambda$.
 
-            For a distant screen at distance $L$, adjacent bright bands are evenly spaced by $\\Delta y = \\frac{\\lambda L}{d}$.
+            When screen distance $L \\gg d$, bright bands are spaced by $\\Delta y = \\frac{\\lambda L}{d}$.
 
             ```python
-            import math
+            def fringe_mm(lam_nm, L=1.5, d=0.25e-3):
+                return (lam_nm * 1e-9 * L / d) * 1e3
 
-            def intensity(x, lam=532e-9, d=0.25e-3, L=1.5):
-                phase = math.pi * d * x / (lam * L)
-                return math.cos(phase) ** 2
-
-            spacing_mm = (532e-9 * 1.5 / 0.25e-3) * 1e3
-            print(f"Fringe spacing: {spacing_mm:.2f} mm")
+            print(round(fringe_mm(532), 2))
             ```
 
             | Color | Wavelength | Fringe Gap |
             | :--- | ---: | ---: |
             | Red | 650 nm | 3.90 mm |
             | Green | 532 nm | 3.19 mm |
-            | Blue | 450 nm | 2.70 mm |
             """
             : """
-            两束来自双缝的光波到达屏幕时路程不同：光程差为波长的整数倍时波峰叠加形成亮纹，满足 $d \\sin\\theta = m\\lambda$。
+            两束光波到达屏幕时存在路程差：波程差为波长整数倍处相互加强形成亮纹，满足 $d \\sin\\theta = m\\lambda$。
 
-            当屏幕距离 $L$ 远大于缝距 $d$ 时，相邻亮纹间距均匀，约为 $\\Delta y = \\frac{\\lambda L}{d}$。
+            当屏幕距离 $L \\gg d$ 时，相邻亮纹间距约为 $\\Delta y = \\frac{\\lambda L}{d}$。
 
             ```python
-            import math
+            def fringe_mm(lam_nm, L=1.5, d=0.25e-3):
+                return (lam_nm * 1e-9 * L / d) * 1e3
 
-            def intensity(x, lam=532e-9, d=0.25e-3, L=1.5):
-                phase = math.pi * d * x / (lam * L)
-                return math.cos(phase) ** 2
-
-            spacing_mm = (532e-9 * 1.5 / 0.25e-3) * 1e3
-            print(f"相邻亮纹间距: {spacing_mm:.2f} mm")
+            print(round(fringe_mm(532), 2))
             ```
 
             | 光色 | 波长 | 条纹间距 |
             | :--- | ---: | ---: |
             | 红光 | 650 nm | 3.90 mm |
             | 绿光 | 532 nm | 3.19 mm |
-            | 蓝光 | 450 nm | 2.70 mm |
             """
 
         let reply = AssistantMessage(

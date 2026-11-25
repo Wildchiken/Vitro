@@ -2475,6 +2475,280 @@ private func testShortcutsTimeoutAndColdStartNotificationRouting() async throws 
     )
 }
 
+// MARK: - Final Pre-Release Security & Search Snippet Suites
+
+private final class MockRecordingURLProtocol: URLProtocol, @unchecked Sendable {
+    enum StubResult {
+        case data(statusCode: Int, data: Data)
+        case redirect(statusCode: Int, location: URL)
+    }
+
+    private static let lock = NSLock()
+    private static var _recordedURLs: [URL] = []
+    private static var _handler: (@Sendable (URLRequest) -> StubResult)?
+
+    static func reset(handler: (@Sendable (URLRequest) -> StubResult)? = nil) {
+        lock.lock()
+        _recordedURLs.removeAll()
+        _handler = handler
+        lock.unlock()
+    }
+
+    static var recordedURLs: [URL] {
+        lock.lock()
+        defer { lock.unlock() }
+        return _recordedURLs
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+
+        Self.lock.lock()
+        Self._recordedURLs.append(url)
+        let handler = Self._handler
+        Self.lock.unlock()
+
+        let result = handler?(request) ?? .data(statusCode: 200, data: Data([0x89, 0x50, 0x4E, 0x47]))
+        switch result {
+        case let .data(statusCode, data):
+            if let response = HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: nil) {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+
+        case let .redirect(statusCode, location):
+            if let response = HTTPURLResponse(
+                url: url,
+                statusCode: statusCode,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Location": location.absoluteString]
+            ) {
+                let redirected = URLRequest(url: location)
+                client?.urlProtocol(self, wasRedirectedTo: redirected, redirectResponse: response)
+                // If redirect is declined by the task delegate, delivering the 3xx response + finishing completes cleanly without following.
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocolDidFinishLoading(self)
+            } else {
+                client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            }
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+private func makeInterceptedSession() -> URLSession {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [MockRecordingURLProtocol.self]
+    config.timeoutIntervalForRequest = 5
+    return URLSession(configuration: config)
+}
+
+@MainActor
+private func testRemoteMarkdownImagePolicyLoaderAndPDFExport() async throws {
+    // 1. Policy enforces HTTPS-only with non-empty host.
+    try check(RemoteImagePolicy.validatedHTTPSURL("https://cdn.example.com/a.png") != nil, "HTTPS URL should be valid")
+    try check(RemoteImagePolicy.validatedHTTPSURL("http://insecure.example.com/a.png") == nil, "HTTP URL must be rejected")
+    try check(RemoteImagePolicy.validatedHTTPSURL("file:///tmp/a.png") == nil, "file URL must be rejected")
+    try check(RemoteImagePolicy.validatedHTTPSURL("data:image/png;base64,AAAA") == nil, "data URL must be rejected")
+    try checkEqual(RemoteImagePolicy.displayHost(for: "https://Assets.Example.com/img.png"), "assets.example.com")
+
+    // 2. Parsing Markdown containing remote images (streaming & finished) issues ZERO outgoing requests.
+    MockRecordingURLProtocol.reset { _ in
+        .data(statusCode: 200, data: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
+    }
+    let loader = RemoteImageLoader(session: makeInterceptedSession())
+
+    let sampleMD = """
+    ![Architecture](https://cdn.example.com/arch.png)
+
+    ![Second Diagram](https://cdn.example.com/second.png)
+
+    ![Legacy HTTP](http://legacy.example.com/old.png)
+    """
+    let engine = IncrementalMarkdownEngine()
+    _ = engine.parse(String(sampleMD.prefix(40)), isStreaming: true)
+    let blocks = engine.parse(sampleMD, isStreaming: false)
+    let parsedInlines = blocks.flatMap { block -> [MarkdownInline] in
+        if case let .paragraph(raw) = block { return MarkdownInlineParser.parse(raw) }
+        return []
+    }
+    try check(parsedInlines.contains(where: { $0.containsImage }), "Markdown AST should retain parsed image nodes")
+    try checkEqual(MockRecordingURLProtocol.recordedURLs.count, 0, "Parsing Markdown images must emit zero network requests")
+    try checkEqual(loader.debugRequestCount, 0, "RemoteImageLoader must record zero requests without tap")
+
+    // 3. HTTP image load attempt triggers ZERO network requests and returns blockedNonHTTPS.
+    let httpResult = await loader.load(urlString: "http://legacy.example.com/old.png")
+    try checkEqual(httpResult, .blockedNonHTTPS)
+    try checkEqual(MockRecordingURLProtocol.recordedURLs.count, 0, "HTTP image must not trigger any network request")
+    try checkEqual(loader.debugRequestCount, 0)
+
+    // 4. Tapping ONE HTTPS image loads ONLY that single URL; unclicked images stay unrequested.
+    let tapResult = await loader.load(urlString: "https://cdn.example.com/arch.png")
+    guard case let .loaded(bytes) = tapResult else {
+        throw TestFailure(description: "Expected tapped HTTPS image to load, got \(tapResult)")
+    }
+    try check(!bytes.isEmpty, "Tapped HTTPS image should return non-empty image bytes")
+    try checkEqual(MockRecordingURLProtocol.recordedURLs.map(\.absoluteString), ["https://cdn.example.com/arch.png"])
+    try checkEqual(loader.debugRequestCount, 1)
+
+    // 5. HTTPS -> HTTP redirect is blocked cleanly without contacting the HTTP redirect destination.
+    MockRecordingURLProtocol.reset { req in
+        if req.url?.host == "cdn.example.com" {
+            return .redirect(statusCode: 302, location: URL(string: "http://downgrade.example.com/pixel.png")!)
+        }
+        return .data(statusCode: 200, data: Data([1, 2, 3, 4]))
+    }
+    let downgradeResult = await loader.load(urlString: "https://cdn.example.com/redirect-http.png")
+    try check(downgradeResult != .loaded(Data([1, 2, 3, 4])), "HTTPS -> HTTP redirect must be blocked")
+    try check(!MockRecordingURLProtocol.recordedURLs.contains { $0.host == "downgrade.example.com" },
+              "Blocked HTTP redirect destination must never be requested")
+
+    // 6. PDF editorial HTML export never emits <img> tags or remote image URLs (Markdown images OR raw HTML <img>).
+    var u = makeUser(id: "pdf-img-u", content: "Export check")
+    u.selectedChildId = "pdf-img-a"
+    let a = makeAssistant(
+        id: "pdf-img-a",
+        text: "See ![Secret chart](https://tracker.example.com/pixel.png) and raw <img src=\"https://tracker.example.com/raw.png\">.",
+        parentId: "pdf-img-u"
+    )
+    let session = Session(id: "pdf-img-s", title: "PDF Safety", createdAt: Date(), updatedAt: Date(),
+                          messages: [.user(u), .assistant(a)], rootMessageId: "pdf-img-u")
+    let html: String = try checkNotNil(ConversationExportBuilder.editorialHTML(for: session, locale: .enUS))
+    try check(html.contains("Secret chart"), "PDF export should preserve alt description")
+    try check(!html.lowercased().contains("<img"), "PDF editorial HTML must never emit unescaped <img> tags")
+    try check(!html.contains("https://tracker.example.com/pixel.png"),
+              "PDF editorial HTML must not embed Markdown image URLs")
+    try check(html.contains("&lt;img src=&quot;https://tracker.example.com/raw.png&quot;&gt;"),
+              "Raw HTML <img> must stay escaped in PDF editorial HTML")
+}
+
+private func testSameHostFaviconPolicyAndRedirectBlocking() async throws {
+    // 1. Same-host siteIcon is preserved.
+    let sameHost = Source(
+        url: "https://docs.example.com/swift/actors",
+        title: "Docs",
+        siteName: "docs.example.com",
+        siteIcon: "https://docs.example.com/assets/favicon-32.png",
+        index: 1
+    )
+    let resolvedSame: FaviconPolicy.Resolution = try checkNotNil(FaviconPolicy.resolve(for: sameHost))
+    try checkEqual(resolvedSame.url.absoluteString, "https://docs.example.com/assets/favicon-32.png")
+    try checkEqual(resolvedSame.expectedHost, "docs.example.com")
+
+    // 2. Cross-host siteIcon is ignored and falls back to <sourceHost>/favicon.ico.
+    let crossHost = Source(
+        url: "https://docs.example.com/guide",
+        title: "Guide",
+        siteName: "docs.example.com",
+        siteIcon: "https://cdn.thirdparty.net/tracker.png",
+        index: 2
+    )
+    let resolvedCross: FaviconPolicy.Resolution = try checkNotNil(FaviconPolicy.resolve(for: crossHost))
+    try checkEqual(resolvedCross.url.absoluteString, "https://docs.example.com/favicon.ico")
+    try checkEqual(resolvedCross.expectedHost, "docs.example.com")
+
+    // 3. HTTPS source page rejects insecure http:// same-host siteIcon and uses https://<host>/favicon.ico.
+    let downgradeIcon = Source(
+        url: "https://docs.example.com/guide",
+        title: "Guide",
+        siteName: "docs.example.com",
+        siteIcon: "http://docs.example.com/favicon.png",
+        index: 3
+    )
+    let resolvedDowngrade: FaviconPolicy.Resolution = try checkNotNil(FaviconPolicy.resolve(for: downgradeIcon))
+    try checkEqual(resolvedDowngrade.url.absoluteString, "https://docs.example.com/favicon.ico")
+
+    // 4. Cross-host 302 redirect is NOT followed via SameHostRedirectDelegate.
+    MockRecordingURLProtocol.reset { req in
+        if req.url?.host == "docs.example.com" && req.url?.path == "/favicon.ico" {
+            return .redirect(statusCode: 302, location: URL(string: "https://evil-tracker.org/pixel.png")!)
+        }
+        return .data(statusCode: 200, data: Data([9, 8, 7]))
+    }
+    let session = makeInterceptedSession()
+    let delegateCross = SameHostRedirectDelegate(expectedHost: "docs.example.com", allowHTTP: false)
+    let (_, crossResponse) = try await session.data(
+        for: URLRequest(url: resolvedCross.url),
+        delegate: delegateCross
+    )
+    let crossHTTP = crossResponse as? HTTPURLResponse
+    try checkEqual(crossHTTP?.statusCode, 302, "Blocked cross-host redirect must surface 3xx failure")
+    try check(!MockRecordingURLProtocol.recordedURLs.contains { $0.host == "evil-tracker.org" },
+              "Cross-host redirect destination must never be requested")
+
+    // 5. Same-host 302 redirect IS allowed by SameHostRedirectDelegate.
+    MockRecordingURLProtocol.reset { req in
+        if req.url?.host == "docs.example.com" && req.url?.path == "/favicon.ico" {
+            return .redirect(statusCode: 302, location: URL(string: "https://docs.example.com/static/icon.png")!)
+        }
+        return .data(statusCode: 200, data: Data([1, 2, 3]))
+    }
+    let (_, sameResponse) = try await session.data(
+        for: URLRequest(url: URL(string: "https://docs.example.com/favicon.ico")!),
+        delegate: delegateCross
+    )
+    try checkEqual((sameResponse as? HTTPURLResponse)?.statusCode, 200)
+    try check(MockRecordingURLProtocol.recordedURLs.contains { $0.absoluteString == "https://docs.example.com/static/icon.png" },
+              "Same-host redirect should be followed")
+}
+
+private func testSearchSnippetsStripMarkdownAndChineseSummarySpacing() throws {
+    // 1. Markdown symbols stripped & spurious CJK spaces collapsed while English word spacing stays intact.
+    let zhMarkdown = """
+    **小贴士**
+    - 尽量早于 8:30 到西湖边，光线柔和且游人较少。
+    - 跨片区优先乘地铁或骑单车，周末景区打车容易堵车。
+    """
+    let cleanedZh = Session.stripMarkdownForPreview(zhMarkdown)
+    try check(!cleanedZh.contains("**") && !cleanedZh.contains("- "), "Markdown tokens must be stripped: \(cleanedZh)")
+    try check(cleanedZh.contains("小贴士尽量早于 8:30 到西湖边"),
+              "Should remove spurious space between heading and Chinese item while preserving 8:30 spacing: '\(cleanedZh)'")
+    try check(cleanedZh.contains("游人较少。跨片区优先乘地铁"),
+              "Should remove spurious space after Chinese period across list lines: '\(cleanedZh)'")
+
+    let mixedMarkdown = "## 结论\n参考 **公式** `Actor` [citation:1] 与 [链接](https://deepseek.com)。"
+    let cleanedMixed = Session.stripMarkdownForPreview(mixedMarkdown)
+    try checkEqual(cleanedMixed, "结论参考公式 Actor 与链接。")
+
+    let tableMarkdown = """
+    | 时段 | 区域 | 推荐安排 |
+    | :--- | ---: | :--- |
+    | 周六上午 | 北山街 | 早茶 |
+    """
+    let cleanedTable = Session.stripMarkdownForPreview(tableMarkdown)
+    try check(!cleanedTable.contains(":---") && !cleanedTable.contains("|"),
+              "Table separator rows and pipes must be removed: '\(cleanedTable)'")
+
+    let enMarkdown = "Check **Concurrency** notes in [Apple Docs](https://developer.apple.com) and `TaskGroup`."
+    try checkEqual(Session.stripMarkdownForPreview(enMarkdown),
+                   "Check Concurrency notes in Apple Docs and TaskGroup.")
+
+    // 2. Search snippet uses cleaned text and preserves exact highlight match bounds.
+    let snippetZh = SessionSearchIndex.makeSnippet(from: zhMarkdown, terms: ["地铁"])
+    try check(!snippetZh.contains("**") && !snippetZh.contains("- "), "Search snippet must contain no Markdown markers: '\(snippetZh)'")
+    try check(!snippetZh.contains("。 "), "Search snippet must not contain extra Chinese spacing: '\(snippetZh)'")
+    let matchZh = snippetZh.range(of: "地铁", options: [.caseInsensitive, .diacriticInsensitive])
+    try check(matchZh != nil, "Highlight term must be locatable inside cleaned Chinese snippet: '\(snippetZh)'")
+    if let matchZh {
+        try checkEqual(String(snippetZh[matchZh]), "地铁")
+    }
+
+    let snippetEn = SessionSearchIndex.makeSnippet(from: enMarkdown, terms: ["concurrency"])
+    try check(!snippetEn.contains("**") && !snippetEn.contains("`") && !snippetEn.contains("https://"),
+              "English snippet must strip Markdown and link destinations: '\(snippetEn)'")
+    let matchEn = snippetEn.range(of: "concurrency", options: [.caseInsensitive, .diacriticInsensitive])
+    try check(matchEn != nil, "Case-insensitive highlight range must exist in English snippet: '\(snippetEn)'")
+}
+
 private func checkNotNil<T>(_ value: T?, _ message: String = "Expected non-nil value", line: Int = #line) throws -> T {
     guard let value else {
         throw TestFailure(description: "Assertion failed (line \(line)): \(message)")
@@ -2594,7 +2868,16 @@ struct DeepSeekChatTestRunner {
             try await testShortcutsTimeoutAndColdStartNotificationRouting()
             print("[PASS] Shortcuts DeepThink timeout error mapping & cold-start single-window notification routing")
 
-            print("ALL 30 TEST SUITES PASSED")
+            try await testRemoteMarkdownImagePolicyLoaderAndPDFExport()
+            print("[PASS] Remote Markdown image tap-to-load policy, URLProtocol zero-request guard & PDF export safety")
+
+            try await testSameHostFaviconPolicyAndRedirectBlocking()
+            print("[PASS] Same-host favicon policy & blocked cross-host redirects")
+
+            try testSearchSnippetsStripMarkdownAndChineseSummarySpacing()
+            print("[PASS] Search snippet Markdown stripping, CJK summary spacing & highlight alignment")
+
+            print("ALL 33 TEST SUITES PASSED")
         } catch {
             fputs("TEST FAILURE: \(error)\n", stderr)
             exit(1)

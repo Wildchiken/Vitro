@@ -367,3 +367,95 @@ extension String {
     /// nil when empty.
     var nonEmpty: String? { isEmpty ? nil : self }
 }
+
+// MARK: - Favicon Same-Host Policy
+
+enum FaviconPolicy {
+    struct Resolution: Equatable, Sendable {
+        var url: URL
+        var expectedHost: String
+        var allowHTTP: Bool
+    }
+
+    static func normalizedHost(of url: URL) -> String? {
+        guard var host = url.host?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !host.isEmpty else {
+            return nil
+        }
+        while host.hasSuffix(".") {
+            host.removeLast()
+        }
+        return host.isEmpty ? nil : host
+    }
+
+    /// Resolves the icon URL for a search/citation source.
+    /// Only accepts `siteIcon` when it matches the source webpage's exact host (and does not downgrade HTTPS -> HTTP);
+    /// otherwise ignores `siteIcon` and falls back to `<sourceHost>/favicon.ico`.
+    static func resolve(for source: Source) -> Resolution? {
+        guard let pageURL = URL(string: source.url.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let pageScheme = pageURL.scheme?.lowercased(),
+              pageScheme == "http" || pageScheme == "https",
+              let pageHost = normalizedHost(of: pageURL) else {
+            return nil
+        }
+
+        if let rawIcon = source.siteIcon?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawIcon.isEmpty,
+           let iconURL = URL(string: rawIcon),
+           let iconScheme = iconURL.scheme?.lowercased(),
+           iconScheme == "http" || iconScheme == "https",
+           normalizedHost(of: iconURL) == pageHost,
+           !(pageScheme == "https" && iconScheme == "http") {
+            return Resolution(url: iconURL, expectedHost: pageHost, allowHTTP: iconScheme == "http")
+        }
+
+        var components = URLComponents()
+        components.scheme = (pageScheme == "http") ? "http" : "https"
+        components.host = pageHost
+        components.port = pageURL.port
+        components.path = "/favicon.ico"
+        guard let fallbackURL = components.url else { return nil }
+        return Resolution(url: fallbackURL, expectedHost: pageHost, allowHTTP: pageScheme == "http")
+    }
+
+    static func faviconURL(for source: Source) -> (url: URL, expectedHost: String)? {
+        guard let resolution = resolve(for: source) else { return nil }
+        return (resolution.url, resolution.expectedHost)
+    }
+
+    static func shouldFollowRedirect(expectedHost: String, allowHTTP: Bool, to request: URLRequest) -> Bool {
+        guard let url = request.url,
+              let scheme = url.scheme?.lowercased(),
+              let host = normalizedHost(of: url),
+              host == expectedHost else {
+            return false
+        }
+        if scheme == "https" { return true }
+        return allowHTTP && scheme == "http"
+    }
+}
+
+/// Blocks cross-host HTTP redirects and HTTPS -> HTTP downgrades when fetching favicons.
+final class SameHostRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    let expectedHost: String
+    let allowHTTP: Bool
+
+    init(expectedHost: String, allowHTTP: Bool = false) {
+        self.expectedHost = expectedHost.lowercased()
+        self.allowHTTP = allowHTTP
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        if FaviconPolicy.shouldFollowRedirect(expectedHost: expectedHost, allowHTTP: allowHTTP, to: request) {
+            completionHandler(request)
+        } else {
+            completionHandler(nil)
+        }
+    }
+}

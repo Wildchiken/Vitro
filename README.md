@@ -31,7 +31,7 @@ To run on a physical device, run `cp Config/Local.xcconfig.example Config/Local.
 
 ## Privacy
 
-No backend server. Messages, attachments, and audio go only to your configured API endpoint; favicons for web sources load directly from the cited sites.
+No backend server. Conversations, attachments, audio, and—if you set a location in Settings—your selected region or city are sent only to your configured API endpoint (location is included in chat context even when web search is off, and omitted when unset). Source favicons load directly from each source website's own host without following cross-host redirects. Remote images in replies are not loaded automatically and are fetched over HTTPS from their URL only after you tap to load them.
 
 ## Contributing & License
 

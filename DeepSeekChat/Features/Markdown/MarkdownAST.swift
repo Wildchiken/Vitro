@@ -98,3 +98,149 @@ extension MarkdownInline {
         }
     }
 }
+
+// MARK: - Remote Image Loading Policy & Tap-to-Load Controller
+
+enum RemoteImagePolicy {
+    /// Only `https://` URLs with a non-empty host are allowed for remote Markdown images.
+    static func validatedHTTPSURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
+    }
+
+    /// Hostname (lowercased) or fallback scheme/text shown in the placeholder card.
+    static func displayHost(for raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: trimmed) {
+            if let host = url.host?.lowercased(), !host.isEmpty {
+                return host
+            }
+            if let scheme = url.scheme?.lowercased(), !scheme.isEmpty {
+                return scheme
+            }
+        }
+        return trimmed
+    }
+}
+
+/// Blocks HTTP redirects to non-HTTPS URLs (e.g. HTTPS -> HTTP downgrades).
+final class HTTPSOnlyRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        guard let url = request.url,
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
+}
+
+enum RemoteImageLoadState: Equatable, Sendable {
+    case idle
+    case loading
+    case loaded(Data)
+    case failed
+    case blockedNonHTTPS
+}
+
+/// Explicit tap-only image fetcher enforcing HTTPS-only URLs and redirects.
+final class RemoteImageLoader: @unchecked Sendable {
+    static let shared = RemoteImageLoader()
+    static let debugRequestRecordedNotification = Notification.Name("Vitro.RemoteImageRequestRecorded")
+
+    private let session: URLSession
+    private let redirectDelegate: HTTPSOnlyRedirectDelegate
+    private let maxBytes: Int
+    private let lock = NSLock()
+    private var requestCount = 0
+    private var recordedURLs: [URL] = []
+
+    init(session: URLSession? = nil, maxBytes: Int = 10 * 1024 * 1024) {
+        let delegate = HTTPSOnlyRedirectDelegate()
+        self.redirectDelegate = delegate
+        self.maxBytes = maxBytes
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 15
+            config.timeoutIntervalForResource = 30
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        }
+    }
+
+    var debugRequestCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return requestCount
+    }
+
+    var debugRequestedURLs: [URL] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedURLs
+    }
+
+    func resetDebugStats() {
+        lock.withLock {
+            requestCount = 0
+            recordedURLs.removeAll()
+        }
+    }
+
+    private func recordRequest(_ url: URL) {
+        lock.withLock {
+            requestCount += 1
+            if recordedURLs.count >= 64 {
+                recordedURLs.removeFirst(recordedURLs.count - 63)
+            }
+            recordedURLs.append(url)
+        }
+    }
+
+    func load(urlString: String) async -> RemoteImageLoadState {
+        guard let url = RemoteImagePolicy.validatedHTTPSURL(urlString) else {
+            return .blockedNonHTTPS
+        }
+
+        recordRequest(url)
+        NotificationCenter.default.post(name: Self.debugRequestRecordedNotification, object: nil)
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        request.setValue("image/*", forHTTPHeaderField: "Accept")
+
+        do {
+            let (data, response) = try await session.data(for: request, delegate: redirectDelegate)
+            guard !Task.isCancelled else { return .idle }
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                return .failed
+            }
+            if let finalScheme = response.url?.scheme?.lowercased(), finalScheme != "https" {
+                return .blockedNonHTTPS
+            }
+            guard !data.isEmpty, data.count <= maxBytes else {
+                return .failed
+            }
+            return .loaded(data)
+        } catch {
+            return Task.isCancelled ? .idle : .failed
+        }
+    }
+}
