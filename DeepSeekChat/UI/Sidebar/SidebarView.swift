@@ -83,7 +83,10 @@ struct SidebarView: View {
     }
 
     private var sidebarContent: some View {
-        list
+        VStack(spacing: 0) {
+            list
+            accountFooter
+        }
             .navigationTitle(tr("appTitle"))
             .navigationBarTitleDisplayMode(isSplitSidebar ? .large : .inline)
             .searchable(
@@ -98,9 +101,6 @@ struct SidebarView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     newChatToolbarButton
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                accountFooter
             }
             .task {
                 if let initial = router.initialSidebarSearchQuery {
@@ -184,9 +184,14 @@ struct SidebarView: View {
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
-        .background(.bar)
+        .background {
+            if !isSplitSidebar {
+                Color.sidebarBackground
+                    .ignoresSafeArea(edges: .bottom)
+            }
+        }
         .overlay(alignment: .top) {
-            Divider().overlay(Color.hairline.opacity(0.7))
+            Divider().overlay(Color.hairline.opacity(isSplitSidebar ? 0.5 : 0.7))
         }
         .accessibilityLabel(tr("settings"))
         .accessibilityValue("\(settings.activeProfile.name), \(balanceSubtitle)")

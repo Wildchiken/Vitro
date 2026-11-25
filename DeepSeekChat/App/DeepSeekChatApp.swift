@@ -17,7 +17,8 @@ struct DeepSeekChatApp: App {
                 activeSessionIndex: config.emptySessions ? nil : config.activeSessionIndex,
                 locale: config.locale,
                 theme: config.theme,
-                emptySessions: config.emptySessions
+                emptySessions: config.emptySessions,
+                showcase: config.showcase
             )
             if config.cleanComposer {
                 previewContainer.settings.thinking = false
@@ -115,6 +116,7 @@ struct DeepSeekChatApp: App {
         var cleanComposer = false
         var emptySessions = false
         var forceThinking = false
+        var showcase = false
     }
 
     private static func parsePreviewArguments() -> PreviewLaunchConfig? {
@@ -153,6 +155,7 @@ struct DeepSeekChatApp: App {
         if args.contains("-previewCleanComposer") { config.cleanComposer = true }
         if args.contains("-previewEmptySessions") { config.emptySessions = true }
         if args.contains("-previewThinking") { config.forceThinking = true }
+        if args.contains("-previewShowcase") { config.showcase = true }
         if let idx = args.firstIndex(of: "-previewSessionIndex"), idx + 1 < args.count,
            let parsedIndex = Int(args[idx + 1]) {
             config.activeSessionIndex = parsedIndex

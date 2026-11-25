@@ -46,7 +46,7 @@ struct MathBlockView: View {
                 let estimatedHeight = max(38, ceil(fontSize * 2.3))
                 let estimatedWidth = min(260, max(120, CGFloat(tex.count) * fontSize * 0.35))
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.subtleFill.opacity(0.85))
+                    .fill(Color.subtleFill.opacity(0.65))
                     .frame(width: estimatedWidth, height: estimatedHeight)
                     .padding(.vertical, 4)
                     .accessibilityLabel(tex)

@@ -106,12 +106,12 @@ final class MathSnapshotStore: NSObject, WKNavigationDelegate {
         let size = CGSize(width: width, height: height)
         let format = UIGraphicsImageRendererFormat()
         format.opaque = false
-        let traits = UITraitCollection(userInterfaceStyle: key.isDark ? .dark : .light)
-        let resolvedFill = UIColor.secondarySystemFill.resolvedColor(with: traits)
+        let fill = key.isDark
+            ? UIColor(red: 0.86, green: 0.89, blue: 0.96, alpha: 0.08)
+            : UIColor(red: 0.47, green: 0.50, blue: 0.56, alpha: 0.08)
         let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: max(1.5, height * 0.12))
-            let radius = min(6, rect.height / 2)
-            let fill = resolvedFill.withAlphaComponent(key.isDark ? 0.55 : 0.72)
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: max(2.0, height * 0.16))
+            let radius = min(5, rect.height / 2)
             fill.setFill()
             UIBezierPath(roundedRect: rect, cornerRadius: radius).fill()
             _ = ctx

@@ -648,7 +648,7 @@ private struct ExampleQuestionsView: View {
                 Text(tr(item.key))
                     .font(DSFont.meta)
                     .foregroundStyle(Color.primaryText)
-                    .lineLimit(useSingleColumn ? nil : 2)
+                    .lineLimit(useSingleColumn ? nil : 3)
                     .fixedSize(horizontal: false, vertical: true)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)

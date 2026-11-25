@@ -1,12 +1,10 @@
 #!/bin/zsh
 # Runs XCUITest regression suite on ephemeral iPhone and iPad Simulators (no pre-existing simulators touched).
+# Auto-selects the newest installed iOS Simulator runtime supporting both iPhone and iPad.
 # Preserves full xcodebuild logs under build/Logs/ and prints real failure diagnostics on non-zero exit.
 set -uo pipefail
 cd "${0:A:h}/.."
 
-RUNTIME="com.apple.CoreSimulator.SimRuntime.iOS-27-0"
-IPHONE_TYPE="com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
-IPAD_TYPE="com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-16GB"
 DD="build/DerivedDataUITests"
 LOG_DIR="build/Logs"
 IPHONE_LOG="$LOG_DIR/uitest-iphone.log"
@@ -15,6 +13,81 @@ IPHONE_UDID=""
 IPAD_UDID=""
 
 mkdir -p "$LOG_DIR"
+
+resolve_simulator_spec() {
+    python3 - <<'PY'
+import json
+import subprocess
+import sys
+
+raw = subprocess.check_output(["xcrun", "simctl", "list", "runtimes", "available", "-j"])
+data = json.loads(raw)
+
+def version_key(ver):
+    parts = []
+    for token in str(ver).split("."):
+        try:
+            parts.append(int(token))
+        except ValueError:
+            parts.append(0)
+    return tuple(parts)
+
+candidates = []
+for rt in data.get("runtimes", []):
+    if not rt.get("isAvailable"):
+        continue
+    if rt.get("platform") != "iOS" and not str(rt.get("identifier", "")).startswith("com.apple.CoreSimulator.SimRuntime.iOS-"):
+        continue
+    dts = rt.get("supportedDeviceTypes", [])
+    iphones = [d for d in dts if d.get("productFamily") == "iPhone"]
+    ipads = [d for d in dts if d.get("productFamily") == "iPad"]
+    if iphones and ipads:
+        candidates.append((version_key(rt.get("version", "0")), rt, iphones, ipads))
+
+if not candidates:
+    sys.stderr.write("ERROR: No available iOS Simulator runtime supporting both iPhone and iPad.\n")
+    sys.exit(1)
+
+candidates.sort(key=lambda item: item[0], reverse=True)
+_, rt, iphones, ipads = candidates[0]
+
+def pick_iphone(items):
+    for d in items:
+        name = d.get("name", "")
+        if "Pro" in name and "Max" not in name:
+            return d["identifier"]
+    return items[0]["identifier"]
+
+def pick_ipad(items):
+    for d in items:
+        name = d.get("name", "")
+        if "Pro" in name and ("13-inch" in name or "12.9-inch" in name):
+            return d["identifier"]
+    for d in items:
+        if "Pro" in d.get("name", ""):
+            return d["identifier"]
+    return items[0]["identifier"]
+
+print(rt["identifier"])
+print(pick_iphone(iphones))
+print(pick_ipad(ipads))
+PY
+}
+
+typeset -a SIM_SPEC
+SIM_SPEC=("${(@f)$(resolve_simulator_spec)}")
+if (( ${#SIM_SPEC[@]} < 3 )); then
+    echo "ERROR: Failed to auto-detect an available iOS Simulator runtime and device types."
+    exit 1
+fi
+
+RUNTIME="${SIM_RUNTIME:-${SIM_SPEC[1]}}"
+IPHONE_TYPE="${SIM_IPHONE_TYPE:-${SIM_SPEC[2]}}"
+IPAD_TYPE="${SIM_IPAD_TYPE:-${SIM_SPEC[3]}}"
+
+echo "Using Simulator runtime: $RUNTIME"
+echo "  iPhone device type:    $IPHONE_TYPE"
+echo "  iPad device type:      $IPAD_TYPE"
 
 cleanup() {
     if [[ -n "$IPHONE_UDID" ]]; then
@@ -74,7 +147,6 @@ run_xcodebuild_logged "iPhone" "$IPHONE_LOG" \
   -scheme DeepSeekChat \
   -destination "id=$IPHONE_UDID" \
   -derivedDataPath "$DD" \
-  CODE_SIGNING_ALLOWED=NO \
   OTHER_SWIFT_FLAGS='$(inherited) -disable-sandbox' \
   -only-testing:DeepSeekChatUITests
 rc=$?
@@ -108,7 +180,6 @@ run_xcodebuild_logged "iPad" "$IPAD_LOG" \
   -scheme DeepSeekChat \
   -destination "id=$IPAD_UDID" \
   -derivedDataPath "$DD" \
-  CODE_SIGNING_ALLOWED=NO \
   -only-testing:DeepSeekChatUITests/DeepSeekChatUITests/testIPadMultiWindowIsolation \
   -only-testing:DeepSeekChatUITests/DeepSeekChatUITests/testIPadPerWindowNewChatDraftIsolation \
   -only-testing:DeepSeekChatUITests/DeepSeekChatUITests/testOnboardingDismissFlow
