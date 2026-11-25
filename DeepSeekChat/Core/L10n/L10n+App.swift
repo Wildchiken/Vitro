@@ -40,7 +40,7 @@ extension L10n {
         "greetingEvening": "晚上好，今天想聊点什么？",
         "examplePrompt1": "用通俗的语言解释量子纠缠",
         "examplePrompt2": "帮我审阅一段 Swift 并发代码",
-        "examplePrompt3": "对比东京和京都五日行程安排",
+        "examplePrompt3": "规划一次京都周末两日游",
         "examplePrompt4": "把这份会议纪要提炼为三条行动项",
         "commandConversation": "对话",
         "commandSearchSessions": "搜索对话",

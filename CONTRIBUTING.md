@@ -6,7 +6,7 @@ Thank you for your interest in contributing to **Vitro**. Please review these co
 
 Developed and tested on **Xcode 27.2** targeting **iOS / iPadOS 18.0+**.
 
-Simulator builds work out of the box using defaults in `Config/Base.xcconfig` (`org.vitrochat.app`). To sign and run on a physical iPhone or iPad without modifying tracked files:
+Simulator builds work out of the box using defaults in `Config/Base.xcconfig` (`io.github.wildchiken.vitro`). To sign and run on a physical iPhone or iPad without modifying tracked files:
 
 ```sh
 cp Config/Local.xcconfig.example Config/Local.xcconfig
@@ -74,7 +74,7 @@ DeepSeekChatUITests/          iPhone & iPad XCUITest regression suite
 
 ## Migrating from an Earlier Bundle ID
 
-Because the open-source release uses a new default Bundle ID (`org.vitrochat.app`), installing it creates a separate app container and does not automatically migrate data from earlier private builds.
+Because the open-source release uses a new default Bundle ID (`io.github.wildchiken.vitro`), installing it creates a separate app container and does not automatically migrate data from earlier private builds.
 
 1. In your previous install, open **Settings → Data & Privacy → Export History** to export a `.zip` archive.
 2. In the new Vitro build, import that `.zip` archive from **Settings → Data & Privacy → Import History**.

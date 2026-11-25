@@ -8,7 +8,7 @@ import UIKit
 @MainActor
 @Observable
 final class WindowSessionController {
-    static let openSessionActivityType = "\(Bundle.main.bundleIdentifier ?? "org.vitrochat.app").openSession"
+    static let openSessionActivityType = "\(Bundle.main.bundleIdentifier ?? "io.github.wildchiken.vitro").openSession"
 
     let id = UUID()
     let router: AppRouter

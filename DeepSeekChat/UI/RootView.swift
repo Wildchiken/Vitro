@@ -40,8 +40,12 @@ struct RootView: View {
         Group {
             if horizontalSizeClass == .regular {
                 NavigationSplitView(columnVisibility: $columnVisibility) {
-                    SidebarView(isSplitSidebar: true)
-                        .navigationSplitViewColumnWidth(min: 260, ideal: 296, max: 350)
+                    SidebarView(isSplitSidebar: true) {
+                        if isPortraitViewport {
+                            columnVisibility = .detailOnly
+                        }
+                    }
+                    .navigationSplitViewColumnWidth(min: 260, ideal: 296, max: 350)
                 } detail: {
                     NavigationStack { ChatScreen(showsDrawerButton: false) }
                         .background(Color.chatBackground.ignoresSafeArea())

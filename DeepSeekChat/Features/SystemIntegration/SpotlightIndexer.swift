@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// Indexes chat titles and recent message excerpts into iOS Spotlight for system-wide lookup.
 actor SystemSpotlightIndexer: SpotlightIndexing {
     static let shared = SystemSpotlightIndexer()
-    static let domainIdentifier = "\(Bundle.main.bundleIdentifier ?? "org.vitrochat.app").session"
+    static let domainIdentifier = "\(Bundle.main.bundleIdentifier ?? "io.github.wildchiken.vitro").session"
     private static let itemPrefix = "session:"
 
     private init() {}

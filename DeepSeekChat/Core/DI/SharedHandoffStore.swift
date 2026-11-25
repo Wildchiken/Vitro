@@ -432,7 +432,7 @@ struct SharedHandoffStore: Sendable {
             }
             return "group.\(rootId)"
         }
-        return "group.org.vitrochat.app"
+        return "group.io.github.wildchiken.vitro"
     }
     private static let directoryName = "ShareHandoffs"
     private static let payloadFileName = "payload.json"

@@ -27,16 +27,16 @@ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
 copies of the Software, and to permit persons to whom the Software is
 furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 ---
@@ -84,6 +84,7 @@ SOFTWARE.
 - **License**: SIL Open Font License, Version 1.1
 
 ```text
+-----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
 -----------------------------------------------------------
 
@@ -139,13 +140,15 @@ in the appropriate machine-readable metadata fields within text or
 binary files as long as those fields can be easily viewed by the user.
 
 3) No Modified Version of the Font Software may use the Reserved Font
-Name(s) unless explicit written permission is granted by the Copyright
-Holder. This restriction only applies to the primary font name as
-represented to the users.
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
 
 4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
-Software shall not be used to endorse or promote products derived from
-the Font Software without specific prior written permission.
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
 
 5) The Font Software, modified or unmodified, in part or in whole,
 must be distributed entirely under this license, and must not be
@@ -159,7 +162,7 @@ not met.
 
 DISCLAIMER
 THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
 MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
 OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
 COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
@@ -252,7 +255,7 @@ In addition to the libraries listed in section 4.1, inspecting Mermaid 11.10.1's
 | `d3-sankey` | `^0.12.3` | BSD-3-Clause | Sankey diagram layout |
 | `dagre-d3-es` | `7.0.11` | MIT | Directed graph layout (incorporates `dagre` / `graphlib` logic) |
 | `dayjs` | `^1.11.13` | MIT | Date parsing and formatting |
-| `dompurify` | `^3.2.5` | Apache-2.0 OR MPL-2.0 | HTML/SVG sanitizer (used under Apache-2.0; see section 4.1 & 5) |
+| `dompurify` | `^3.2.5` | Apache-2.0 OR MPL-2.0 | HTML/SVG sanitizer (`Copyright 2025 Dr.-Ing. Mario Heiderich, Cure53`; used under Apache-2.0; see section 4.1 & 5) |
 | `js-yaml` | `4.1.0` | MIT | YAML frontmatter parser (see section 4.1) |
 | `katex` | `^0.16.22` | MIT | Embedded math helper inside Mermaid |
 | `khroma` | `^2.1.0` | MIT | Color manipulation |
@@ -269,7 +272,7 @@ In addition to the libraries listed in section 4.1, inspecting Mermaid 11.10.1's
 
 ### Apache License, Version 2.0
 
-Applies to `DOMPurify 3.2.5` (dual-licensed under Apache-2.0 and MPL-2.0; distributed here under Apache-2.0) and `chevrotain` (bundled inside `mermaid.min.js`).
+Applies to `DOMPurify 3.2.5` (`Copyright 2025 Dr.-Ing. Mario Heiderich, Cure53`, dual-licensed under Apache-2.0 or MPL-2.0; distributed here under Apache-2.0) and `chevrotain` (bundled inside `mermaid.min.js`).
 
 ```text
                                  Apache License
@@ -328,14 +331,14 @@ Applies to `DOMPurify 3.2.5` (dual-licensed under Apache-2.0 and MPL-2.0; distri
       means any form of electronic, verbal, or written communication sent
       to the Licensor or its representatives, including but not limited to
       communication on electronic mailing lists, source code control systems,
-      and issue tracking systems that are managed by the Licensor or its
-      representatives for the purpose of discussing and improving the Work,
-      but excluding communication that is conspicuously marked or otherwise
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
       designated in writing by the copyright owner as "Not a Contribution."
 
       "Contributor" shall mean Licensor and any individual or Legal Entity
       on behalf of whom a Contribution has been received by Licensor and
-      subsequently incorporated into the Work.
+      subsequently incorporated within the Work.
 
    2. Grant of Copyright License. Subject to the terms and conditions of
       this License, each Contributor hereby grants to You a perpetual,
@@ -352,11 +355,11 @@ Applies to `DOMPurify 3.2.5` (dual-licensed under Apache-2.0 and MPL-2.0; distri
       where such license applies only to those patent claims licensable
       by such Contributor that are necessarily infringed by their
       Contribution(s) alone or by combination of their Contribution(s)
-      with the Work to which such Contribution(s) were submitted. If You
+      with the Work to which such Contribution(s) was submitted. If You
       institute patent litigation against any entity (including a
       cross-claim or counterclaim in a lawsuit) alleging that the Work
       or a Contribution incorporated within the Work constitutes direct
-      or indirect patent infringement, then any patent licenses
+      or contributory patent infringement, then any patent licenses
       granted to You under this License for that Work shall terminate
       as of the date such litigation is filed.
 
@@ -386,14 +389,15 @@ Applies to `DOMPurify 3.2.5` (dual-licensed under Apache-2.0 and MPL-2.0; distri
           as part of the Derivative Works; within the Source form or
           documentation, if provided along with the Derivative Works; or,
           within a display generated by the Derivative Works, if and
-          wherever such third-party notices normally appear. The contents of the NOTICE file are for
-          information only and do not modify the License. You may add
-          Your own attribution notices within Derivative Works that You
-          distribute, alongside or as an addendum to the NOTICE file
-          from the Work, provided that such additional attribution
-          notices cannot be construed as modifying the License.
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
 
-      You may add Your own copyright notice to Your modifications and
+      You may add Your own copyright statement to Your modifications and
       may provide additional or different license terms and conditions
       for use, reproduction, or distribution of Your modifications, or
       for any such Derivative Works as a whole, provided Your use,
@@ -405,8 +409,8 @@ Applies to `DOMPurify 3.2.5` (dual-licensed under Apache-2.0 and MPL-2.0; distri
       by You to the Licensor shall be under the terms and conditions of
       this License, without any additional terms or conditions.
       Notwithstanding the above, nothing herein shall supersede or modify
-      the terms of any separate license agreement that You may have
-      executed with Licensor regarding such Contributions.
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
 
    6. Trademarks. This License does not grant permission to use the trade
       names, trademarks, service marks, or product names of the Licensor,
@@ -420,40 +424,41 @@ Applies to `DOMPurify 3.2.5` (dual-licensed under Apache-2.0 and MPL-2.0; distri
       implied, including, without limitation, any warranties or conditions
       of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
       PARTICULAR PURPOSE. You are solely responsible for determining the
-      responsibility of using or redistributing the Work and assume any
-      risks associated with Your use of permissions under this License.
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
 
-   8. Limitation of Liability. In no event and under no circumstances and
-      whether in legal theory, whether in tort (including negligence),
-      contract, or otherwise, unless required by applicable law (such as
-      applicable law or agreed to in writing), shall any Contributor be
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
       liable to You for damages, including any direct, indirect, special,
-      incidental, or consequential damages of any character
-      arising as a result of this License or out of the use or inability to
-      use the Work (including but not limited to damages for loss of
-      goodwill, work stoppage, computer failure or malfunction, or any and
-      all other commercial damages or losses), even if such Contributor
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
       has been advised of the possibility of such damages.
 
-   9. Accepting Warranty or Liability. While redistributing the Work or
-      Derivative Works thereof, You may choose to accept support,
-      warranty, indemnity, or other liability obligations and/or rights
-      consistent with this License. However, in accepting such obligations,
-      You may act only on Your own behalf and on Your own sole responsibility,
-      and not on behalf of any other Contributor, and only if You agree to
-      indemnify, defend, and hold each Contributor harmless from any liability
-      incurred by, or claims affecting such Contributor by reason of your
-      accepting any such warranty or liability.
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
 
    END OF TERMS AND CONDITIONS
 ```
 
 ### ISC License (D3)
 
-Applies to `d3` (`^7.9.0`, Copyright 2010-2023 Mike Bostock, bundled inside `mermaid.min.js`).
+Applies to `d3` (`^7.9.0`, Copyright 2010-2026 Mike Bostock, bundled inside `mermaid.min.js`).
 
 ```text
-Copyright 2010-2023 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice

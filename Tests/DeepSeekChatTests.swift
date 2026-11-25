@@ -203,7 +203,7 @@ private func testAPIConfigAndSettings() throws {
     try check(!httpLocalhost.isInsecureHTTP, "localhost HTTP should be allowed without warning")
     try check(!httpLoopback.isInsecureHTTP, "127.0.0.1 HTTP should be allowed without warning")
 
-    let suiteName = "org.vitrochat.app.tests.\(UUID().uuidString)"
+    let suiteName = "io.github.wildchiken.vitro.tests.\(UUID().uuidString)"
     guard let defaults = UserDefaults(suiteName: suiteName) else {
         throw TestFailure(description: "Could not create isolated UserDefaults suite")
     }
@@ -533,7 +533,7 @@ private func testChatStoreStreamingAndCancellation() async throws {
         .appendingPathComponent("ds-store-test-\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let suiteName = "org.vitrochat.app.storetests.\(UUID().uuidString)"
+    let suiteName = "io.github.wildchiken.vitro.storetests.\(UUID().uuidString)"
     guard let defaults = UserDefaults(suiteName: suiteName) else {
         throw TestFailure(description: "Could not allocate defaults suite")
     }
@@ -1077,7 +1077,7 @@ private func testSessionSearchIndexAndFullTextSearch() async throws {
 
 @MainActor
 private func testAPIProfileMigrationIsolationAndSwitching() throws {
-    let suite = "org.vitrochat.app.profiles.\(UUID().uuidString)"
+    let suite = "io.github.wildchiken.vitro.profiles.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
 
@@ -1141,7 +1141,7 @@ private func testSystemPromptCompositionInStreamRequest() async throws {
     try check(composed.hasPrefix(ReplyLogic.systemPrompt), "Composed prompt must retain base assistant prompt prefix")
     try check(composed.contains("Always show big-O complexity."), "Composed prompt must append custom prompt")
 
-    let suite = "org.vitrochat.app.sysprompt.\(UUID().uuidString)"
+    let suite = "io.github.wildchiken.vitro.sysprompt.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults, keychain: InMemoryKeychainStore(["chat-demo:api-key": "sk-test"]))
@@ -1238,7 +1238,7 @@ private func testSessionSystemPromptOverrideAndExportBuilder() async throws {
     try check(legacyDecoded.systemPrompt == nil, "Legacy Session JSON without systemPrompt key must decode as nil")
 
     // 2. Per-session systemPrompt overrides global customSystemPrompt in ChatStore requests (including "" to suppress global)
-    let suite = "org.vitrochat.app.sessionprompt.\(UUID().uuidString)"
+    let suite = "io.github.wildchiken.vitro.sessionprompt.\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     let settings = AppSettings(defaults: defaults, keychain: InMemoryKeychainStore(["chat-demo:api-key": "sk-test"]))

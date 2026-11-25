@@ -191,7 +191,7 @@ extension AppContainer {
         showcase: Bool = false
     ) -> AppContainer {
         AppSettings.shared.locale = locale
-        let suiteName = "org.vitrochat.app.preview.\(UUID().uuidString)"
+        let suiteName = "io.github.wildchiken.vitro.preview.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
         let keychain = InMemoryKeychainStore(hasAPIKey ? ["chat-demo:api-key": "sk-preview-deepseek-0123456789abcdef"] : [:])

@@ -31,7 +31,7 @@ To run on a physical device, run `cp Config/Local.xcconfig.example Config/Local.
 
 ## Privacy
 
-No backend server. Messages, attachments, and audio are sent only to your configured API endpoint. When displaying web search sources, favicons are fetched directly from cited sites (or icon URLs returned by the API) without any third-party favicon proxy.
+No backend server. Messages, attachments, and audio go only to your configured API endpoint; favicons for web sources load directly from the cited sites.
 
 ## Contributing & License
 

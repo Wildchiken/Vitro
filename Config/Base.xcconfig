@@ -1,5 +1,5 @@
 APP_DISPLAY_NAME = Vitro
-APP_BUNDLE_ID = org.vitrochat.app
+APP_BUNDLE_ID = io.github.wildchiken.vitro
 APP_GROUP_ID = group.$(APP_BUNDLE_ID)
 DEVELOPMENT_TEAM =
 

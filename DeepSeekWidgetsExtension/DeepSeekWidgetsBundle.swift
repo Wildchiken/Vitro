@@ -38,7 +38,7 @@ struct QuickActionsProvider: TimelineProvider {
 }
 
 struct DeepSeekQuickActionsWidget: Widget {
-    static let kind = "org.vitrochat.app.quickActions"
+    static let kind = "io.github.wildchiken.vitro.quickActions"
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Self.kind, provider: QuickActionsProvider()) { _ in
@@ -172,7 +172,7 @@ private struct DeepSeekQuickActionsView: View {
 // MARK: - Control Center Widgets (iOS 18+)
 
 struct NewChatControlWidget: ControlWidget {
-    static let kind = "org.vitrochat.app.control.newChat"
+    static let kind = "io.github.wildchiken.vitro.control.newChat"
 
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: Self.kind) {
@@ -186,7 +186,7 @@ struct NewChatControlWidget: ControlWidget {
 }
 
 struct VoiceAskControlWidget: ControlWidget {
-    static let kind = "org.vitrochat.app.control.voiceAsk"
+    static let kind = "io.github.wildchiken.vitro.control.voiceAsk"
 
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: Self.kind) {

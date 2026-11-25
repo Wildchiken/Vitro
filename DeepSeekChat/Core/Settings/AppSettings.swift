@@ -436,7 +436,7 @@ final class InMemoryKeychainStore: KeychainStoring, @unchecked Sendable {
 
 /// Minimal Keychain wrapper for generic passwords (restricted to this device after first unlock).
 enum Keychain {
-    private static let service = Bundle.main.bundleIdentifier ?? "org.vitrochat.app"
+    private static let service = Bundle.main.bundleIdentifier ?? "io.github.wildchiken.vitro"
 
     static func get(account: String) -> String? {
         let query: [String: Any] = [
