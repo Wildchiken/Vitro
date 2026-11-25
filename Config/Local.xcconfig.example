@@ -1,0 +1,6 @@
+// Copy this file to Config/Local.xcconfig (gitignored) to sign and run on a physical device.
+// Uncomment and set your own reverse-DNS bundle ID and Apple Developer Team ID:
+
+// APP_BUNDLE_ID = com.yourname.vitro
+// APP_GROUP_ID = group.$(APP_BUNDLE_ID)
+// DEVELOPMENT_TEAM = YOURTEAMID

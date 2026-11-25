@@ -1,0 +1,77 @@
+import Foundation
+
+/// Interface language. Raw values match the web reference (`zh-CN` / `en-US`).
+enum AppLocale: String, CaseIterable, Codable, Sendable, Identifiable {
+    case zhCN = "zh-CN"
+    case enUS = "en-US"
+
+    var id: String { rawValue }
+
+    /// Foundation locale used for date / weekday / region formatting.
+    var foundationLocale: Locale { Locale(identifier: self == .zhCN ? "zh_CN" : "en_US") }
+
+    static var systemDefault: AppLocale {
+        let preferred = Locale.preferredLanguages.first?.lowercased() ?? "zh"
+        return preferred.hasPrefix("zh") ? .zhCN : .enUS
+    }
+}
+
+/// A translatable message that can be stored and rendered later in the current language
+/// (mirrors `TranslationMessage` in the web reference).
+struct LocalMessage: Codable, Hashable, Sendable {
+    var key: String
+    var params: [String: String]? = nil
+
+    init(_ key: String, _ params: [String: String]? = nil) {
+        self.key = key
+        self.params = params
+    }
+
+    @MainActor var text: String { L10n.t(key, params ?? [:]) }
+}
+
+/// String lookup. Tables are plain dictionaries so the app can switch language at runtime,
+/// independent of the system language — exactly like the web demo.
+enum L10n {
+    /// Lookup order: iOS app strings, feature-module strings, then the strings ported from the web.
+    private static let zhTables: [[String: String]] = [appZh, markdownZh, historyZh, speechZh, baseZh]
+    private static let enTables: [[String: String]] = [appEn, markdownEn, historyEn, speechEn, baseEn]
+
+    static func has(_ key: String) -> Bool {
+        zhTables.contains { $0[key] != nil }
+    }
+
+    static func raw(_ key: String, locale: AppLocale) -> String? {
+        for table in locale == .zhCN ? zhTables : enTables {
+            if let value = table[key] { return value }
+        }
+        return nil
+    }
+
+    /// Translate `key` in the given locale, substituting `{name}` placeholders.
+    static func t(_ key: String, _ params: [String: String] = [:], locale: AppLocale) -> String {
+        var text = raw(key, locale: locale) ?? key
+        for (name, value) in params {
+            text = text.replacingOccurrences(of: "{\(name)}", with: value)
+        }
+        return text
+    }
+
+    /// Translate in the current interface language. Reading `AppSettings.shared.locale`
+    /// registers an Observation dependency, so SwiftUI bodies refresh on language change.
+    @MainActor
+    static func t(_ key: String, _ params: [String: String] = [:]) -> String {
+        t(key, params, locale: AppSettings.shared.locale)
+    }
+
+    @MainActor
+    static func t(_ key: String, count: Int) -> String {
+        t(key, ["count": String(count)])
+    }
+}
+
+/// Short global alias used throughout the UI.
+@MainActor
+func tr(_ key: String, _ params: [String: String] = [:]) -> String {
+    L10n.t(key, params)
+}

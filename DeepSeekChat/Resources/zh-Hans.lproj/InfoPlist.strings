@@ -1,0 +1,2 @@
+"NSCameraUsageDescription" = "用于拍摄照片并作为附件发送。";
+"NSMicrophoneUsageDescription" = "用于语音输入。录音将发送至你配置的 API 服务进行转写。";

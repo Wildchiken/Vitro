@@ -1,0 +1,15 @@
+"Ask Vitro" = "问 Vitro";
+"Sends a question directly to Vitro and returns the reply text." = "向 Vitro 发送问题并直接返回回答文本。";
+"New Vitro Chat" = "新建 Vitro 对话";
+"Opens Vitro and starts a new conversation." = "打开 Vitro 并开启一段新对话。";
+"Voice Ask Vitro" = "语音问 Vitro";
+"Opens Vitro in a new conversation and starts voice input." = "打开 Vitro 新对话并直接开始语音提问。";
+"Question" = "问题";
+"Prompt" = "提示内容";
+"DeepThink" = "深度思考";
+"Web Search" = "智能搜索";
+"New Chat" = "新对话";
+"Voice Ask" = "语音提问";
+"Please set up your API Key in Vitro Settings first." = "请先在 Vitro 设置中配置 API Key。";
+"Question cannot be empty." = "问题不能为空。";
+"Vitro returned an empty response." = "Vitro 返回了空内容。";

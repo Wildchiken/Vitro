@@ -1,0 +1,6 @@
+APP_DISPLAY_NAME = Vitro
+APP_BUNDLE_ID = org.vitrochat.app
+APP_GROUP_ID = group.$(APP_BUNDLE_ID)
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"
