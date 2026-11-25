@@ -435,6 +435,7 @@ private struct MarkdownImageView: View {
             cardShape: cardShape
         )
         .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(displayTitle), \(subtitle)")
         .accessibilityIdentifier("markdown.remoteImage.blocked")
     }
 

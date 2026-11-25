@@ -72,12 +72,11 @@ struct ChatScreen: View {
 
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-previewRemoteImageCheck") {
-                Color.clear
-                    .frame(width: 2, height: 2)
+                Text("remoteImageRequests=\(debugRemoteImageRequests)")
+                    .font(.caption2)
+                    .opacity(0.02)
                     .allowsHitTesting(false)
-                    .accessibilityElement()
                     .accessibilityIdentifier("debug.remoteImageRequestCount")
-                    .accessibilityLabel("remoteImageRequests=\(debugRemoteImageRequests)")
                     .onReceive(NotificationCenter.default.publisher(for: RemoteImageLoader.debugRequestRecordedNotification)) { _ in
                         debugRemoteImageRequests = RemoteImageLoader.shared.debugRequestCount
                     }

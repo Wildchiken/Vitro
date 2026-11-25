@@ -481,12 +481,12 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertTrue(placeholder.label.contains("Architecture diagram"))
         XCTAssertTrue(placeholder.label.contains("cdn.example.invalid"))
 
-        let blocked = app.otherElements["markdown.remoteImage.blocked"].firstMatch
+        let blocked = app.descendants(matching: .any)["markdown.remoteImage.blocked"].firstMatch
         XCTAssertTrue(blocked.waitForExistence(timeout: 4))
         XCTAssertTrue(blocked.label.contains("Insecure pixel"))
         XCTAssertTrue(blocked.label.contains("insecure.example.invalid"))
 
-        let counter = app.otherElements["debug.remoteImageRequestCount"].firstMatch
+        let counter = app.staticTexts["debug.remoteImageRequestCount"].firstMatch
         XCTAssertTrue(counter.waitForExistence(timeout: 4))
         XCTAssertEqual(counter.label, "remoteImageRequests=0")
     }
