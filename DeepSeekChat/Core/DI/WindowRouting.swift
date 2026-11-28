@@ -88,12 +88,6 @@ struct OnboardingPresentationPolicy: Equatable, Sendable {
         presentedWindowId = candidateId
         return true
     }
-
-    mutating func markDismissed(windowId: UUID) {
-        if presentedWindowId == windowId {
-            // Keep onboarding suppressed after dismissal; `hasSeenOnboarding` persists across launches.
-        }
-    }
 }
 
 /// Per-window new-chat draft slot coordinator persisted per scene via `@SceneStorage`.

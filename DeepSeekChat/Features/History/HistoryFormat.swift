@@ -325,12 +325,6 @@ private func orNull(_ value: Any?) -> Any { value ?? NSNull() }
 
 extension HistoryArchive.Format {
 
-    /// JSON.stringify writes non-finite numbers as null.
-    private static func finiteOrNull(_ value: Double?) -> Any {
-        guard let value, value.isFinite else { return NSNull() }
-        return value
-    }
-
     static func manifestJSON() -> Object { ["export_format_version": exportFormatVersion] }
 
     static func indexEntry(_ file: SessionFile) -> SessionIndexEntry {

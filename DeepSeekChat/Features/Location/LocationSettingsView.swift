@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Location setting rows for a `Form` section (port of `LocationSetting` in SettingsDialog.tsx),
-/// bound to `AppSettings.shared.location`.
+/// bound to the container's `AppSettings.location`.
 ///
 /// - Chinese device language: province → city menus (a province is required; "None" clears it).
 /// - Otherwise: a row that pushes a searchable country/region list (requires an enclosing

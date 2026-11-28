@@ -40,7 +40,6 @@ enum LocationCatalog {
         code.flatMap { provinceIndex[$0] }
     }
 
-    static func isKnownRegion(_ code: String) -> Bool { regionSet.contains(code) }
 
     /// Localized region name; unknown codes give "" (like `getRegionName`).
     static func regionName(_ code: String, locale: AppLocale) -> String {

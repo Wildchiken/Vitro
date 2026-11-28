@@ -27,9 +27,10 @@ final class VoiceInputController {
     /// when nobody is awaiting `stopAndTranscribe()`. Not called for empty or failed transcriptions.
     @ObservationIgnored var onAutoTranscript: ((String) -> Void)?
 
-    @ObservationIgnored private var client: any DeepSeekClientProtocol
-    @ObservationIgnored private var settingsProvider: (() -> any SettingsProviding)?
-    @ObservationIgnored private var readAloudProvider: (() -> any ReadAloudControlling)?
+    /// Set by `configure` from the view's container before any recording starts.
+    @ObservationIgnored private var client: (any DeepSeekClientProtocol)?
+    @ObservationIgnored private var settings: (any SettingsProviding)?
+    @ObservationIgnored private var readAloud: (any ReadAloudControlling)?
     @ObservationIgnored private var operation = 0
     @ObservationIgnored private var recorder: VoiceRecorder?
     @ObservationIgnored private var meterTask: Task<Void, Never>?
@@ -37,18 +38,7 @@ final class VoiceInputController {
     @ObservationIgnored private var transcriptionClaimed = false
     @ObservationIgnored private var startedAt = Date()
 
-    private var settings: any SettingsProviding { settingsProvider?() ?? AppSettings.shared }
-    private var readAloud: any ReadAloudControlling { readAloudProvider?() ?? ReadAloudController.shared }
-
-    init(
-        client: any DeepSeekClientProtocol = LiveDeepSeekClient(),
-        settings: (any SettingsProviding)? = nil,
-        readAloud: (any ReadAloudControlling)? = nil
-    ) {
-        self.client = client
-        self.settingsProvider = settings.map { s in { s } }
-        self.readAloudProvider = readAloud.map { r in { r } }
-    }
+    init() {}
 
     func configure(
         client: any DeepSeekClientProtocol,
@@ -56,8 +46,8 @@ final class VoiceInputController {
         readAloud: any ReadAloudControlling
     ) {
         self.client = client
-        self.settingsProvider = { settings }
-        self.readAloudProvider = { readAloud }
+        self.settings = settings
+        self.readAloud = readAloud
     }
 
     /// Asks for microphone permission, configures the audio session and starts recording.
@@ -69,7 +59,7 @@ final class VoiceInputController {
         elapsedSeconds = 0
         resetLevels()
         // Recording and read-aloud share the audio session.
-        readAloud.stop()
+        readAloud?.stop()
 
         let granted = await Self.requestPermission()
         // Cancelled (or restarted) while the permission prompt was showing.
@@ -197,8 +187,10 @@ final class VoiceInputController {
     private func transcribe(_ audio: Data, operation current: Int) -> Task<String?, Never> {
         state = .transcribing
         resetLevels()
-        let config = settings.apiConfig
-        let client = client
+        guard let config = settings?.apiConfig, let client else {
+            state = .idle
+            return Task { nil }
+        }
         let task = Task<String?, Never> { [weak self] in
             var result: String?
             var failure: LocalMessage?

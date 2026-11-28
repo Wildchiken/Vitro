@@ -8,7 +8,6 @@ import SwiftUI
 @MainActor
 @Observable
 final class ReadAloudController: ReadAloudControlling {
-    static let shared = ReadAloudController()
 
     enum Status { case idle, loading, playing }
 
@@ -19,25 +18,18 @@ final class ReadAloudController: ReadAloudControlling {
     var error: LocalMessage?
 
     @ObservationIgnored private let client: any DeepSeekClientProtocol
-    @ObservationIgnored private let settingsProvider: (() -> any SettingsProviding)?
+    @ObservationIgnored private let settings: any SettingsProviding
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var player: PCMStreamPlayer?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
-    private var settings: any SettingsProviding {
-        settingsProvider?() ?? AppSettings.shared
-    }
-
     /// Extra buffering before the first chunk to absorb network jitter (`START_DELAY`).
     private static let startDelay: TimeInterval = 0.1
 
-    init(
-        client: any DeepSeekClientProtocol = LiveDeepSeekClient(),
-        settings: (any SettingsProviding)? = nil
-    ) {
+    init(client: any DeepSeekClientProtocol, settings: any SettingsProviding) {
         self.client = client
-        self.settingsProvider = settings.map { s in { s } }
+        self.settings = settings
         let center = NotificationCenter.default
         let session = AVAudioSession.sharedInstance()
         observers.append(center.addObserver(

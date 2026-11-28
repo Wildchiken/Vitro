@@ -13,7 +13,6 @@ final class IncrementalMarkdownEngine {
     private var tailBlocks: [MarkdownBlock] = []
 
     var frozenBlockCount: Int { frozenBlocks.count }
-    var frozenPrefixUTF8Length: Int { frozenUTF8Count }
 
     func reset() {
         lastSource = ""

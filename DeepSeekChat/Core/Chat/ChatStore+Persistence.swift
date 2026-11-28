@@ -40,15 +40,6 @@ extension ChatStore {
         unsaved.forEach(persist)
     }
 
-    /// Flush everything (called when the app goes to the background).
-    func saveAll() {
-        guard !importingHistory else { return }
-        unsaved.forEach(persist)
-        if pendingDelete != nil {
-            Task { await self.flushPendingDelete() }
-        }
-    }
-
     /// Flushes unsaved sessions, commits any pending soft delete, and awaits active save chains.
     func flushAllForBackground() async {
         guard !importingHistory else { return }

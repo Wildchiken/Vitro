@@ -61,6 +61,6 @@ struct ReplyNotice: Hashable, Sendable {
 
     @MainActor
     static func describe(_ reply: AssistantMessage) -> ReplyNotice? {
-        describe(reply, locale: AppSettings.shared.locale)
+        describe(reply, locale: L10n.locale)
     }
 }

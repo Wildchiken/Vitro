@@ -31,7 +31,7 @@ FILES=(
   DeepSeekChat/Features/Markdown/TypographyMetrics.swift
   DeepSeekChat/Features/Markdown/IncrementalMarkdownEngine.swift
   DeepSeekChat/Features/Markdown/MarkdownHighlighter.swift
-  Tests/DeepSeekChatTests.swift
+  Tests/*.swift
 )
 
 xcrun swiftc -target arm64-apple-macosx14.0 -swift-version 5 -parse-as-library \

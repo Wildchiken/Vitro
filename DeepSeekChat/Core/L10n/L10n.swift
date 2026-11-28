@@ -66,11 +66,14 @@ enum L10n {
         return text
     }
 
-    /// Translate in the current interface language. Reading `AppSettings.shared.locale`
-    /// registers an Observation dependency, so SwiftUI bodies refresh on language change.
+    /// Interface language for the whole process. It follows the iOS per-app language setting, and iOS
+    /// relaunches the app when that changes, so it never changes under a running UI. Previews assign it.
+    @MainActor static var locale: AppLocale = .current
+
+    /// Translate in the current interface language.
     @MainActor
     static func t(_ key: String, _ params: [String: String] = [:]) -> String {
-        t(key, params, locale: AppSettings.shared.locale)
+        t(key, params, locale: locale)
     }
 
     @MainActor

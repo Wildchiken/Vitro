@@ -672,13 +672,6 @@ struct SharedHandoffStore: Sendable {
         try? FileManager.default.removeItem(at: packageDir)
     }
 
-    /// Convenience read-and-delete kept for legacy callers; prefer `load(id:)` + `acknowledge(id:)`.
-    func consume(id: String) -> (payload: SharedHandoffPayload, files: [(attachment: SharedHandoffAttachment, data: Data)])? {
-        guard let loaded = loadData(id: id) else { return nil }
-        acknowledge(id: id)
-        return loaded
-    }
-
     func pruneStale(olderThan maxAge: TimeInterval = 24 * 60 * 60, now: Date = Date()) {
         guard let root = handoffsRoot else { return }
         let fm = FileManager.default

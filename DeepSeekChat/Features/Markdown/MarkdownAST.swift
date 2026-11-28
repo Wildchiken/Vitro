@@ -300,7 +300,6 @@ final class RemoteImageLoader: @unchecked Sendable {
     private let maxBytes: Int
     private let lock = NSLock()
     private var requestCount = 0
-    private var recordedURLs: [URL] = []
 
     init(session: URLSession? = nil, maxBytes: Int = 10 * 1024 * 1024) {
         self.maxBytes = maxBytes
@@ -325,26 +324,15 @@ final class RemoteImageLoader: @unchecked Sendable {
         return requestCount
     }
 
-    var debugRequestedURLs: [URL] {
-        lock.lock()
-        defer { lock.unlock() }
-        return recordedURLs
-    }
-
     func resetDebugStats() {
         lock.withLock {
             requestCount = 0
-            recordedURLs.removeAll()
         }
     }
 
     private func recordRequest(_ url: URL) {
         lock.withLock {
             requestCount += 1
-            if recordedURLs.count >= 64 {
-                recordedURLs.removeFirst(recordedURLs.count - 63)
-            }
-            recordedURLs.append(url)
         }
     }
 

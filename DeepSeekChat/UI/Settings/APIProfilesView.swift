@@ -95,7 +95,7 @@ struct APIProfilesView: View {
     }
 }
 
-private struct AddAPIProfileSheet: View {
+struct AddAPIProfileSheet: View {
     var settings: AppSettings
     var onAdded: () -> Void
 

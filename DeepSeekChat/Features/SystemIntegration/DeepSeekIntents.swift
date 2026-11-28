@@ -87,7 +87,7 @@ struct AskDeepSeekIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
         let snapshot = await MainActor.run {
-            let settings = AppSettings.shared
+            let settings = AppContainer.shared.settings
             return (
                 config: settings.apiConfig,
                 model: settings.resolvedModel,

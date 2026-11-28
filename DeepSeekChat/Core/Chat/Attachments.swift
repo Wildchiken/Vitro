@@ -95,7 +95,6 @@ enum UploadTaskState: Equatable, Sendable {
 @MainActor
 @Observable
 final class UploadManager: FileUploading {
-    static let shared = UploadManager()
 
     private(set) var tasks: [String: UploadTaskState] = [:]
     /// Quota failure explanation to toast (file count / storage limit).
@@ -107,12 +106,9 @@ final class UploadManager: FileUploading {
     @ObservationIgnored private var running = 0
     @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    init(
-        client: any DeepSeekClientProtocol = LiveDeepSeekClient(),
-        settings: (any SettingsProviding)? = nil
-    ) {
+    init(client: any DeepSeekClientProtocol, settings: any SettingsProviding) {
         self.client = client
-        self.settings = settings ?? AppSettings.shared
+        self.settings = settings
     }
 
     private func acquire() async {
@@ -211,23 +207,18 @@ struct Draft {
 @MainActor
 @Observable
 final class DraftStore: DraftPreparing {
-    static let shared = DraftStore()
 
     private(set) var drafts: [String: Draft] = [:]
     private static let newChatKey = "__new__"
-    @ObservationIgnored private let uploaderProvider: (() -> any FileUploading)?
+    @ObservationIgnored private let uploader: any FileUploading
     @ObservationIgnored private let persistence: DraftPersistence?
     @ObservationIgnored private var persistTask: Task<Void, Never>?
 
     init(
-        uploads: (any FileUploading)? = nil,
+        uploads: any FileUploading,
         persistence: DraftPersistence? = DraftPersistence()
     ) {
-        if let uploads {
-            self.uploaderProvider = { uploads }
-        } else {
-            self.uploaderProvider = nil
-        }
+        self.uploader = uploads
         self.persistence = persistence
         if let persistence {
             var restored: [String: Draft] = [:]
@@ -254,10 +245,6 @@ final class DraftStore: DraftPreparing {
             }
             self.drafts = restored
         }
-    }
-
-    private var uploader: any FileUploading {
-        uploaderProvider?() ?? UploadManager.shared
     }
 
     private func key(_ sessionId: String?) -> String { sessionId ?? Self.newChatKey }

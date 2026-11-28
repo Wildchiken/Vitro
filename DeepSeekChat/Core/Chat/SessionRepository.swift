@@ -9,7 +9,6 @@ import Foundation
 ///
 /// All I/O runs on this actor, off the main thread; writes are atomic.
 actor SessionRepository: SessionPersisting {
-    static let shared = SessionRepository()
 
     struct IndexEntry: Codable, Sendable {
         var summary: SessionSummary
@@ -199,11 +198,6 @@ actor SessionRepository: SessionPersisting {
     }
 
     // MARK: Files
-
-    func saveFile(_ file: StoredFile) throws {
-        try ensureDirectories()
-        try file.data.write(to: fileURL(file.id), options: .atomic)
-    }
 
     func loadFile(_ id: String) -> Data? {
         try? Data(contentsOf: fileURL(id))

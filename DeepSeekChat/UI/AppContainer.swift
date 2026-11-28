@@ -33,19 +33,14 @@ final class AppContainer {
         notifications: (any GenerationNotificationControlling)? = nil
     ) {
         let resolvedClient = client ?? LiveDeepSeekClient()
-        let defaultRepository: any SessionPersisting
-        #if canImport(CoreSpotlight)
-        defaultRepository = SessionRepository(spotlight: SystemSpotlightIndexer.shared)
-        #else
-        defaultRepository = SessionRepository.shared
-        #endif
-        let resolvedRepository: any SessionPersisting = repository ?? defaultRepository
-        let resolvedSettings = settings ?? .shared
+        let resolvedRepository: any SessionPersisting = repository
+            ?? SessionRepository(spotlight: SystemSpotlightIndexer.shared)
+        let resolvedSettings = settings ?? AppSettings()
         let resolvedRegistry = WindowRegistry()
         let resolvedToast: any ToastPresenting = toast ?? WindowRoutingToastProxy(windows: resolvedRegistry)
-        let resolvedUploads = uploads ?? .shared
-        let resolvedDrafts = drafts ?? .shared
-        let resolvedReadAloud = readAloud ?? .shared
+        let resolvedUploads = uploads ?? UploadManager(client: resolvedClient, settings: resolvedSettings)
+        let resolvedDrafts = drafts ?? DraftStore(uploads: resolvedUploads)
+        let resolvedReadAloud = readAloud ?? ReadAloudController(client: resolvedClient, settings: resolvedSettings)
         let resolvedBackgroundCoordinator: any BackgroundGenerationCoordinating =
             backgroundCoordinator ?? BackgroundGenerationManager.shared
 

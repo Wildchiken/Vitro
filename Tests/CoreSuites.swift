@@ -1,0 +1,302 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+@MainActor
+func testAPIConfigAndSettings() throws {
+    let httpsConfig = APIConfig(baseURL: "https://api.deepseek.com/v1/", apiKey: "sk-test")
+    try checkEqual(httpsConfig.origin, "https://api.deepseek.com")
+    try check(!httpsConfig.isInsecureHTTP, "HTTPS origin must not be flagged insecure")
+
+    let httpRemote = APIConfig(baseURL: "http://proxy.example.com:8080/api/", apiKey: "sk-test")
+    try check(httpRemote.isInsecureHTTP, "Non-local HTTP origin must be flagged insecure")
+
+    let httpLocalhost = APIConfig(baseURL: "http://localhost:8000", apiKey: "sk-test")
+    let httpLoopback = APIConfig(baseURL: "http://127.0.0.1:8000", apiKey: "sk-test")
+    try check(!httpLocalhost.isInsecureHTTP, "localhost HTTP should be allowed without warning")
+    try check(!httpLoopback.isInsecureHTTP, "127.0.0.1 HTTP should be allowed without warning")
+
+    let suiteName = "io.github.wildchiken.vitro.tests.\(UUID().uuidString)"
+    guard let defaults = UserDefaults(suiteName: suiteName) else {
+        throw TestFailure(description: "Could not create isolated UserDefaults suite")
+    }
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+
+    let keychain = InMemoryKeychainStore()
+    let settings = AppSettings(defaults: defaults, keychain: keychain)
+    try check(!settings.hasAPIKey, "Fresh settings should not have API key")
+    settings.apiKey = "sk-inmemory-123"
+    try check(settings.hasAPIKey, "hasAPIKey should reflect stored Keychain value")
+    try checkEqual(settings.lastKeychainStatus, errSecSuccess)
+    try checkEqual(settings.apiKey, "sk-inmemory-123")
+    settings.apiBaseURL = "http://remote.invalid/v1"
+    try check(settings.apiConfig.isInsecureHTTP, "Settings apiConfig should propagate insecure HTTP state")
+    settings.apiKey = ""
+    try check(!settings.hasAPIKey, "Clearing API key should delete from Keychain")
+}
+
+func testSSEDecoder() throws {
+    let raw = [
+        ": keepalive comment",
+        "event: message_start",
+        "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\"}}",
+        "",
+        "event: content_block_delta\r",
+        "data: {\"index\":0,\r",
+        "data: \"text\":\"你好，世界！DeepSeek SSE 分片测试\"}\r",
+        "\r",
+        "event: message_stop",
+        "data: {\"type\":\"message_stop\"}",
+        "",
+        ""
+    ].joined(separator: "\n")
+
+    let bytes = Array(raw.utf8)
+
+    var byteDecoder = SSEDecoder()
+    var byByte: [ServerSentEvent] = []
+    for byte in bytes {
+        if let event = byteDecoder.push(byte: byte) {
+            byByte.append(event)
+        }
+    }
+    byByte.append(contentsOf: byteDecoder.finish())
+
+    // Split right across multi-byte UTF-8 Chinese scalar boundaries and CRLF boundaries.
+    for chunkSize in [1, 2, 3, 5, 11, 29] {
+        var chunkDecoder = SSEDecoder()
+        var byChunk: [ServerSentEvent] = []
+        var offset = 0
+        while offset < bytes.count {
+            let end = min(offset + chunkSize, bytes.count)
+            byChunk.append(contentsOf: chunkDecoder.push(bytes[offset..<end]))
+            offset = end
+        }
+        byChunk.append(contentsOf: chunkDecoder.finish())
+
+        try checkEqual(byChunk.count, byByte.count, "Event count mismatch for chunkSize=\(chunkSize)")
+        for (lhs, rhs) in zip(byChunk, byByte) {
+            try checkEqual(lhs.event, rhs.event, "Event name mismatch for chunkSize=\(chunkSize)")
+            try checkEqual(lhs.data, rhs.data, "Event data mismatch for chunkSize=\(chunkSize)")
+        }
+    }
+    try checkEqual(byByte.count, 3)
+    try checkEqual(byByte[1].event, "content_block_delta")
+    try check(byByte[1].data.contains("你好，世界！"), "Multi-byte UTF-8 sequence must stay intact across chunks")
+}
+
+func testBranches() throws {
+    var session = Session(
+        id: "s1",
+        title: "Branch Test",
+        createdAt: Date(timeIntervalSince1970: 100),
+        updatedAt: Date(timeIntervalSince1970: 100),
+        messages: [],
+        rootMessageId: nil
+    )
+
+    let u1 = makeUser(id: "u1", content: "Q1")
+    let a1 = makeAssistant(id: "a1", text: "A1")
+    session = Branches.appendBranch(session, parentId: nil, messages: [.user(u1), .assistant(a1)])
+    try checkEqual(Branches.visibleMessages(session).map(\.id), ["u1", "a1"])
+
+    let a2 = makeAssistant(id: "a2", text: "A1 v2")
+    session = Branches.appendBranch(session, parentId: "u1", messages: [.assistant(a2)])
+    try checkEqual(Branches.visibleMessages(session).map(\.id), ["u1", "a2"])
+
+    let versions = Branches.versions(session)
+    try checkEqual(versions["a2"]?.count, 2)
+    try checkEqual(versions["a2"]?.ids, ["a1", "a2"])
+
+    session = Branches.selectVersion(session, messageId: "a1")
+    try checkEqual(Branches.visibleMessages(session).map(\.id), ["u1", "a1"])
+
+    let u1b = makeUser(id: "u1b", content: "Q1 edited")
+    let a1b = makeAssistant(id: "a1b", text: "A1b")
+    session = Branches.appendBranch(session, parentId: nil, messages: [.user(u1b), .assistant(a1b)])
+    try checkEqual(Branches.visibleMessages(session).map(\.id), ["u1b", "a1b"])
+    try checkEqual(Branches.versions(session)["u1b"]?.count, 2)
+
+    session = Branches.selectVersion(session, messageId: "u1")
+    try checkEqual(Branches.visibleMessages(session).map(\.id), ["u1", "a1"])
+}
+
+func testReplyLogicAndLayout() throws {
+    var reply = makeAssistant(id: "r1", status: .pending, stopReason: nil)
+    var blockIndexes: [Int: Int] = [:]
+    let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+
+    ReplyLogic.apply(.messageStart(id: "srv-1", usage: nil), to: &reply, now: t0, blockIndexes: &blockIndexes)
+    try checkEqual(reply.status, .streaming)
+
+    ReplyLogic.apply(.contentBlockStart(index: 0, block: .thinking("", signature: nil)), to: &reply, now: t0, blockIndexes: &blockIndexes)
+    ReplyLogic.apply(.contentBlockDelta(index: 0, delta: .thinking("step 1")), to: &reply, now: t0.addingTimeInterval(1), blockIndexes: &blockIndexes)
+    ReplyLogic.apply(.contentBlockStop(index: 0), to: &reply, now: t0.addingTimeInterval(2), blockIndexes: &blockIndexes)
+
+    let toolUse = ServerToolUseBlock(
+        id: "srvtoolu_s_1_abc",
+        name: "deepseek_web_search",
+        input: .search(query: "deepseek ios", queries: ["deepseek ios"]),
+        kind: .search
+    )
+    let searchResult = WebSearchResult(title: "DeepSeek Docs", url: "https://api-docs.deepseek.com", snippet: "API")
+    let searchBlock = WebSearchToolResultBlock(
+        toolUseId: toolUse.id,
+        content: [.result(searchResult)],
+        kind: .search
+    )
+    ReplyLogic.apply(.contentBlockStart(index: 1, block: .serverToolUse(toolUse)), to: &reply, now: t0.addingTimeInterval(2), blockIndexes: &blockIndexes)
+    ReplyLogic.apply(.contentBlockStart(index: 2, block: .webSearchToolResult(searchBlock)), to: &reply, now: t0.addingTimeInterval(3), blockIndexes: &blockIndexes)
+
+    let citation = TextCitation(url: "https://api-docs.deepseek.com", title: "DeepSeek Docs")
+    ReplyLogic.apply(.contentBlockStart(index: 3, block: .text("", citations: nil)), to: &reply, now: t0.addingTimeInterval(3), blockIndexes: &blockIndexes)
+    ReplyLogic.apply(.contentBlockDelta(index: 3, delta: .text("See docs[citation:1].")), to: &reply, now: t0.addingTimeInterval(3.5), blockIndexes: &blockIndexes)
+    ReplyLogic.apply(.contentBlockDelta(index: 3, delta: .citation(citation)), to: &reply, now: t0.addingTimeInterval(3.6), blockIndexes: &blockIndexes)
+    ReplyLogic.apply(.messageDelta(stopReason: .maxTokens, title: nil, usage: nil), to: &reply, now: t0.addingTimeInterval(4), blockIndexes: &blockIndexes)
+    reply = ReplyLogic.settle(reply, status: .done, now: t0.addingTimeInterval(4))
+
+    try check(!ReplyLogic.canContinue(reply), "Replies with server tool blocks cannot continue as prefixes")
+    try check(ReplyLogic.isUsableReply(.assistant(reply)) != nil, "Completed reply with text must be usable")
+
+    // Pure thinking + text reply hitting max_tokens CAN continue:
+    var continuable = makeAssistant(id: "r2", status: .pending, stopReason: nil)
+    var cIdx: [Int: Int] = [:]
+    ReplyLogic.apply(.messageStart(id: "srv-2", usage: nil), to: &continuable, now: t0, blockIndexes: &cIdx)
+    ReplyLogic.apply(.contentBlockStart(index: 0, block: .text("", citations: nil)), to: &continuable, now: t0, blockIndexes: &cIdx)
+    ReplyLogic.apply(.contentBlockDelta(index: 0, delta: .text("Partial answer...")), to: &continuable, now: t0.addingTimeInterval(0.5), blockIndexes: &cIdx)
+    ReplyLogic.apply(.messageDelta(stopReason: .maxTokens, title: nil, usage: nil), to: &continuable, now: t0.addingTimeInterval(1), blockIndexes: &cIdx)
+    continuable = ReplyLogic.settle(continuable, status: .done, now: t0.addingTimeInterval(1))
+    try check(ReplyLogic.canContinue(continuable), "max_tokens reply without tool blocks should be continuable")
+
+    let layout = ReplyLayoutBuilder.build(reply, streaming: false)
+    try checkEqual(layout.answer?.text, "See docs[citation:1].")
+    try check(!layout.steps.isEmpty, "Thinking/search steps must populate layout.steps")
+    try checkEqual(layout.sources.count, 1)
+    try checkEqual(layout.searchResults.count, 1)
+}
+
+@MainActor
+func testIncrementalMarkdownEngine() throws -> (incrementalMs: Double, fullMs: Double, frozenCount: Int, docBytes: Int) {
+    let section = """
+    ## Section Overview
+
+    Paragraph with **bold**, *italic*, and `inline_code` plus a formula $x^2 + y^2 = z^2$.
+
+    ```swift
+    struct StreamBuffer {
+        var count: Int
+
+        mutating func append(_ delta: Int) {
+            // Blank line inside fence must NOT split frozen boundary:
+
+            count += delta
+        }
+    }
+    ```
+
+    $$
+    \\int_0^\\infty e^{-x^2}\\,dx
+
+    = \\frac{\\sqrt{\\pi}}{2}
+    $$
+
+    | Key | Value | Status |
+    | :--- | :---: | ---: |
+    | latency | 16ms | pass |
+    | memory | low | ok |
+
+    > Nested quote block line 1
+    > Nested quote block line 2
+
+    - Parent item A
+      - Child A1
+    - Parent item B
+
+    """
+
+    let fullDoc = Array(repeating: section, count: 35).joined(separator: "\n")
+    let docBytes = fullDoc.utf8.count
+    try check(docBytes > 16_000, "Benchmark markdown doc should exceed 16 KB (got \(docBytes) bytes)")
+
+    let scalars = Array(fullDoc.unicodeScalars)
+    let chunkCount = 80
+    let step = max(1, (scalars.count + chunkCount - 1) / chunkCount)
+
+    var prefixes: [String] = []
+    var idx = step
+    while idx < scalars.count {
+        prefixes.append(String(String.UnicodeScalarView(scalars[..<idx])))
+        idx += step
+    }
+    prefixes.append(fullDoc)
+
+    let engine = IncrementalMarkdownEngine()
+    var incrementalTotal: Double = 0
+    var fullTotal: Double = 0
+
+    for prefix in prefixes {
+        let t1 = CFAbsoluteTimeGetCurrent()
+        let incBlocks = engine.parse(prefix, isStreaming: true)
+        incrementalTotal += (CFAbsoluteTimeGetCurrent() - t1)
+
+        let t2 = CFAbsoluteTimeGetCurrent()
+        let fullBlocks = MarkdownBlockParser.parse(prefix)
+        fullTotal += (CFAbsoluteTimeGetCurrent() - t2)
+
+        try checkEqual(incBlocks, fullBlocks, "AST mismatch at prefix length \(prefix.count)")
+    }
+
+    let finalInc = engine.parse(fullDoc, isStreaming: false)
+    let finalFull = MarkdownBlockParser.parse(fullDoc)
+    try checkEqual(finalInc, finalFull, "Final settled AST mismatch")
+    let frozenCount = engine.frozenBlockCount
+    try check(frozenCount > 50, "Expected substantial frozen block count, got \(frozenCount)")
+
+    return (incrementalTotal * 1000, fullTotal * 1000, frozenCount, docBytes)
+}
+
+func testMarkdownHighlighter() throws -> (coldMs: Double, warmMs: Double) {
+    MarkdownHighlighter.clearCache()
+
+    let samples: [(String, String)] = [
+        ("swift", """
+        import Foundation
+        @MainActor final class Cache {
+            func compute(_ n: Int) -> Int { return n * 2 } // comment
+        }
+        """),
+        ("python", """
+        def fib(n: int) -> int:
+            # iterative
+            a, b = 0, 1
+            for _ in range(n):
+                a, b = b, a + b
+            return a
+        """),
+        ("json", "{\"model\": \"deepseek-flash\", \"stream\": true, \"tokens\": 2048}")
+    ]
+
+    let coldStart = CFAbsoluteTimeGetCurrent()
+    var coldResults: [AttributedString] = []
+    for (lang, code) in samples {
+        coldResults.append(MarkdownHighlighter.highlight(code, language: lang, isDark: false))
+        coldResults.append(MarkdownHighlighter.highlight(code, language: lang, isDark: true))
+    }
+    let coldMs = (CFAbsoluteTimeGetCurrent() - coldStart) * 1000
+
+    let warmStart = CFAbsoluteTimeGetCurrent()
+    var warmResults: [AttributedString] = []
+    for _ in 0..<20 {
+        for (lang, code) in samples {
+            warmResults.append(MarkdownHighlighter.highlight(code, language: lang, isDark: false))
+            warmResults.append(MarkdownHighlighter.highlight(code, language: lang, isDark: true))
+        }
+    }
+    let warmMs = (CFAbsoluteTimeGetCurrent() - warmStart) * 1000
+
+    try checkEqual(Array(warmResults.prefix(coldResults.count)), coldResults, "Warm cache results must equal cold results")
+    try check(coldResults[0] != coldResults[1], "Light and dark palettes must produce distinct attributes")
+    MarkdownHighlighter.clearCache()
+    return (coldMs, warmMs)
+}

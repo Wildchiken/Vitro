@@ -77,7 +77,6 @@ protocol SettingsProviding: AnyObject {
 @MainActor
 @Observable
 final class AppSettings: SettingsProviding {
-    static let shared = AppSettings()
 
     private enum Keys {
         static let apiBaseURL = "chat-demo:api-base-url"
@@ -164,10 +163,6 @@ final class AppSettings: SettingsProviding {
         }
     }
 
-    static func shortModelName(for id: String) -> String {
-        modelDisplayInfo(for: id).shortName
-    }
-
     private static func customShortModelName(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         for prefix in ["deepseek-", "DeepSeek-", "DeepSeek "] {
@@ -230,9 +225,11 @@ final class AppSettings: SettingsProviding {
     var accountBalance: AccountBalance? = nil
     var isLoadingBalance = false
 
-    /// Interface language. Follows the iOS per-app language setting (iOS relaunches the app when it changes);
-    /// only previews and tests assign it directly.
-    var locale: AppLocale
+    /// Interface language: the process-wide `L10n.locale` (iOS per-app language).
+    var locale: AppLocale {
+        get { L10n.locale }
+        set { L10n.locale = newValue }
+    }
 
     var theme: ThemePreference {
         didSet { defaults.set(theme.rawValue, forKey: Keys.theme) }
@@ -292,7 +289,6 @@ final class AppSettings: SettingsProviding {
         self.apiBaseURL = selected.baseURL
         self.model = selected.model
         self.customSystemPrompt = defaults.string(forKey: Keys.customSystemPrompt) ?? ""
-        locale = AppLocale.current
         // The in-app language picker was replaced by the system per-app language setting.
         defaults.removeObject(forKey: Keys.locale)
         theme = defaults.string(forKey: Keys.theme).flatMap(ThemePreference.init(rawValue:)) ?? .system

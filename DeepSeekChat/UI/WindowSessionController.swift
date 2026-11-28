@@ -36,16 +36,13 @@ final class WindowSessionController {
         self.router = AppRouter(toast: windowToast)
     }
 
-    var activeNewChatDraftKey: String {
-        newChatDrafts.activeKey
-    }
 
     func draftKey(for sessionId: String?) -> String {
         sessionId ?? newChatDrafts.activeKey
     }
 
     func bind(settings: AppSettings) {
-        router.configure(settings: settings, toast: toast)
+        router.bind(settings: settings)
     }
 
     func encodeScrollAnchors() -> String {

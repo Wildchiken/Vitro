@@ -170,15 +170,6 @@ extension View {
         floatingGlass(in: Capsule(), interactive: interactive, tint: tint)
     }
 
-    /// Backwards-compatible alias delegating to `floatingGlass`.
-    func adaptiveGlass<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
-        floatingGlass(in: shape, interactive: interactive, tint: tint)
-    }
-
-    func adaptiveGlass(interactive: Bool = false, tint: Color? = nil) -> some View {
-        floatingGlass(in: Capsule(), interactive: interactive, tint: tint)
-    }
-
     /// Clean elevated card surface with crisp border in Dark Mode and subtle lift in Light Mode.
     func elevatedSurface<S: Shape>(in shape: S) -> some View {
         modifier(ElevatedSurfaceModifier(shape: shape))
@@ -191,21 +182,6 @@ extension View {
             self.scrollEdgeEffectStyle(.soft, for: edges)
         } else {
             self
-        }
-    }
-
-    /// Subtle trailing fade mask for horizontally overflowing content (e.g. unwrapped code blocks).
-    func trailingScrollFade(active: Bool, width: CGFloat = 22) -> some View {
-        mask {
-            if active {
-                HStack(spacing: 0) {
-                    Rectangle()
-                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: width)
-                }
-            } else {
-                Rectangle()
-            }
         }
     }
 
@@ -236,30 +212,7 @@ struct TactileScaleButtonStyle: ButtonStyle {
     }
 }
 
-/// Groups nearby floating glass controls so shapes merge smoothly on iOS 26+.
-struct GlassGroup<Content: View>: View {
-    var spacing: CGFloat = 8
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        if #available(iOS 26, *) {
-            GlassEffectContainer(spacing: spacing) { content }
-        } else {
-            content
-        }
-    }
-}
-
 // MARK: - Small shared views
-
-/// Vitro geometric Liquid Glass mark wrapper kept compatible with existing call sites.
-struct BrandMark: View {
-    var size: CGFloat = 44
-
-    var body: some View {
-        VitroBrandMark(size: size)
-    }
-}
 
 /// Smooth editorial text-tone shimmer for active status labels ("正在思考" / "正在搜索").
 struct Shimmer: ViewModifier {

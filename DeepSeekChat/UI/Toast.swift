@@ -5,7 +5,6 @@ import Observation
 @MainActor
 @Observable
 final class ToastCenter: ToastPresenting {
-    static let shared = ToastCenter()
 
     typealias Style = AppNoticeStyle
 

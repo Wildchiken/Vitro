@@ -18,7 +18,7 @@ struct DeepSeekChatApp: App {
             if config.remoteImageCheck {
                 RemoteImageLoader.shared.resetDebugStats()
             }
-            AppSettings.shared.locale = config.locale
+            L10n.locale = config.locale
             let previewContainer = AppContainer.preview(
                 hasAPIKey: config.hasAPIKey,
                 activeSessionIndex: config.emptySessions ? nil : config.activeSessionIndex,

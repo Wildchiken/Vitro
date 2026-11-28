@@ -42,24 +42,17 @@ final class AppRouter {
     /// Measured height of the bottom composer dock inside `ChatScreen` (0 on centered welcome).
     var bottomDockHeight: CGFloat = 0
 
-    @ObservationIgnored private var settingsProvider: (() -> any SettingsProviding)?
-    @ObservationIgnored private var toastProvider: (() -> any ToastPresenting)?
+    @ObservationIgnored private let toast: any ToastPresenting
+    /// Bound by `WindowSessionController.bind(settings:)` when the window joins the container.
+    @ObservationIgnored private var settings: (any SettingsProviding)?
 
-    init(
-        settings: (any SettingsProviding)? = nil,
-        toast: (any ToastPresenting)? = nil
-    ) {
-        self.settingsProvider = settings.map { s in { s } }
-        self.toastProvider = toast.map { t in { t } }
+    init(toast: any ToastPresenting) {
+        self.toast = toast
     }
 
-    func configure(settings: any SettingsProviding, toast: any ToastPresenting) {
-        self.settingsProvider = { settings }
-        self.toastProvider = { toast }
+    func bind(settings: any SettingsProviding) {
+        self.settings = settings
     }
-
-    private var settings: any SettingsProviding { settingsProvider?() ?? AppSettings.shared }
-    private var toast: any ToastPresenting { toastProvider?() ?? ToastCenter.shared }
 
     func openSettings(_ page: SettingsPage = .root) {
         settingsPage = page
@@ -89,7 +82,7 @@ final class AppRouter {
 
     /// Opens account settings when no API key is configured. Returns whether a key exists.
     func ensureAPIKey() -> Bool {
-        if settings.hasAPIKey { return true }
+        if settings?.hasAPIKey == true { return true }
         toast.show(tr("apiKeyMissing"), style: .info, link: nil, linkTitle: nil)
         openSettings(.accountAndAPI)
         return false
