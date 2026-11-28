@@ -265,7 +265,7 @@ extension L10n {
         "appearance": "Appearance",
         "transcribing": "Transcribing...",
         "thinkingSwitchShort": "DeepThink",
-        "searchShort": "Web Search",
+        "searchShort": "Search",
         "copyConversation": "Copy conversation as Markdown",
         "conversationCopied": "Conversation copied",
         "messageInfo": "Response details",
