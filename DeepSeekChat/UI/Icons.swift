@@ -116,206 +116,38 @@ struct DSIconView: View {
     }
 }
 
-/// Organic Apple-proportioned oval speech bubble with droplet tail used by `VitroBrandMark`.
-private struct VitroBubbleShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let side = min(rect.width, rect.height)
-        guard side > 0 else { return Path() }
-
-        // Map 1024x1024 source design coordinates (bubble spans x: 188...856, y: 234...762)
-        // cleanly to fill ~90% of `side`, centered in `rect`.
-        let scale = (side * 0.90) / 668.0
-        let tx = rect.midX - 522.0 * scale
-        let ty = rect.midY - 498.0 * scale
-
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: tx + x * scale, y: ty + y * scale)
-        }
-
-        let cx: CGFloat = 522
-        let cy: CGFloat = 492
-        let rx: CGFloat = 334
-        let ry: CGFloat = 258
-        let exp = 2.0 / 2.12
-
-        func ovalPoint(_ deg: Double) -> CGPoint {
-            let t = deg * .pi / 180.0
-            let c = cos(t)
-            let s = sin(t)
-            let x = cx + rx * CGFloat(copysign(pow(abs(c), exp), c))
-            let y = cy + ry * CGFloat(copysign(pow(abs(s), exp), s))
-            return pt(x, y)
-        }
-
-        func ovalTangent(_ deg: Double) -> CGPoint {
-            let eps = 0.05
-            let t1 = deg - eps
-            let t2 = deg + eps
-            func raw(_ d: Double) -> CGPoint {
-                let rad = d * .pi / 180.0
-                let c = cos(rad)
-                let s = sin(rad)
-                return CGPoint(
-                    x: cx + rx * CGFloat(copysign(pow(abs(c), exp), c)),
-                    y: cy + ry * CGFloat(copysign(pow(abs(s), exp), s))
-                )
-            }
-            let a = raw(t1)
-            let b = raw(t2)
-            let dx = b.x - a.x
-            let dy = b.y - a.y
-            let len = hypot(dx, dy)
-            return CGPoint(x: dx / len, y: dy / len)
-        }
-
-        let startDeg = 105.0
-        let endDeg = 148.0
-        let pStart = ovalPoint(startDeg)
-        let tStart = ovalTangent(startDeg)
-        let pEnd = ovalPoint(endDeg)
-        let tEnd = ovalTangent(endDeg)
-
-        var path = Path()
-        let totalSweep = (360.0 - endDeg) + startDeg
-        let steps = 120
-        path.move(to: pEnd)
-        for i in 1...steps {
-            let deg = endDeg + totalSweep * (Double(i) / Double(steps))
-            path.addLine(to: ovalPoint(deg))
-        }
-
-        path.addCurve(
-            to: pt(236, 760),
-            control1: CGPoint(x: pStart.x + tStart.x * 34 * scale, y: pStart.y + tStart.y * 34 * scale),
-            control2: pt(304, 760)
-        )
-        path.addCurve(
-            to: pt(212, 740),
-            control1: pt(214, 762),
-            control2: pt(204, 752)
-        )
-        path.addCurve(
-            to: pEnd,
-            control1: pt(252, 700),
-            control2: CGPoint(x: pEnd.x - tEnd.x * 52 * scale, y: pEnd.y - tEnd.y * 52 * scale)
-        )
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// Sculpted four-point optical spark aligned with the `Vitro` `#4D6BFE` Liquid Glass app icon.
-private struct VitroSparkShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let side = min(rect.width, rect.height)
-        guard side > 0 else { return Path() }
-
-        let scale = (side * 0.90) / 668.0
-        let tx = rect.midX - 522.0 * scale
-        let ty = rect.midY - 498.0 * scale
-
-        let cx = tx + 526.0 * scale
-        let cy = ty + 488.0 * scale
-        let r = 134.0 * scale
-        let k = r * 0.215
-
-        let top = CGPoint(x: cx, y: cy - r)
-        let right = CGPoint(x: cx + r, y: cy)
-        let bottom = CGPoint(x: cx, y: cy + r)
-        let left = CGPoint(x: cx - r, y: cy)
-
-        var path = Path()
-        path.move(to: top)
-        path.addCurve(
-            to: right,
-            control1: CGPoint(x: cx + k, y: cy - r * 0.38),
-            control2: CGPoint(x: cx + r * 0.38, y: cy - k)
-        )
-        path.addCurve(
-            to: bottom,
-            control1: CGPoint(x: cx + r * 0.38, y: cy + k),
-            control2: CGPoint(x: cx + k, y: cy + r * 0.38)
-        )
-        path.addCurve(
-            to: left,
-            control1: CGPoint(x: cx - k, y: cy + r * 0.38),
-            control2: CGPoint(x: cx - r * 0.38, y: cy + k)
-        )
-        path.addCurve(
-            to: top,
-            control1: CGPoint(x: cx - r * 0.38, y: cy - k),
-            control2: CGPoint(x: cx - k, y: cy - r * 0.38)
-        )
-        path.closeSubpath()
-        return path
-    }
-}
-
-/// Original pure-SwiftUI Vitro brand mark (`#4D6BFE` Liquid Glass bubble + porcelain 4-point spark).
+/// Vitro mark: two translucent glass panes crossing into a "V" (same geometry as the app icon).
+/// The back pane is lighter, so the overlap reads as layered glass. Flat fills only, no gradients.
 struct VitroBrandMark: View {
     var size: CGFloat = 36
     @Environment(\.colorScheme) private var colorScheme
 
-    private var isDark: Bool { colorScheme == .dark }
-
     var body: some View {
+        let tint = colorScheme == .dark ? Color(hex: 0x7088FF) : Color(hex: 0x4D6BFE)
         ZStack {
-            VitroBubbleShape()
-                .fill(
-                    LinearGradient(
-                        colors: isDark
-                            ? [Color(hex: 0x4D6BFE, alpha: 0.42), Color(hex: 0x3550D6, alpha: 0.30), Color(hex: 0x1F3299, alpha: 0.22)]
-                            : [Color(hex: 0x6E8BFF), Color(hex: 0x4D6BFE), Color(hex: 0x2E4AD9)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .shadow(
-                    color: isDark ? Color.black.opacity(0.45) : Color(hex: 0x2843C8, alpha: 0.24),
-                    radius: max(2, size * 0.11),
-                    x: 0,
-                    y: max(1, size * 0.05)
-                )
-                .overlay {
-                    VitroBubbleShape()
-                        .stroke(
-                            LinearGradient(
-                                stops: isDark
-                                    ? [
-                                        .init(color: Color(hex: 0xD6E4FF, alpha: 0.72), location: 0.0),
-                                        .init(color: Color(hex: 0x6C8BFF, alpha: 0.16), location: 0.42),
-                                        .init(color: Color(hex: 0x7A98FF, alpha: 0.44), location: 1.0)
-                                    ]
-                                    : [
-                                        .init(color: .white.opacity(0.90), location: 0.0),
-                                        .init(color: Color(hex: 0xB8CCFF, alpha: 0.22), location: 0.45),
-                                        .init(color: Color(hex: 0x9CB5FF, alpha: 0.52), location: 1.0)
-                                    ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: max(0.75, size * 0.022)
-                        )
-                }
-
-            VitroSparkShape()
-                .fill(
-                    LinearGradient(
-                        colors: isDark
-                            ? [.white, Color(hex: 0xE6EEFF), Color(hex: 0xBDD0FF)]
-                            : [.white, Color(hex: 0xEEF3FF), Color(hex: 0xDCE6FF)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .shadow(
-                    color: isDark ? Color(hex: 0x6C8BFF, alpha: 0.46) : Color.white.opacity(0.28),
-                    radius: isDark ? max(2, size * 0.10) : max(1, size * 0.04),
-                    x: 0,
-                    y: 0
-                )
+            VitroPane(leading: true)
+                .stroke(tint.opacity(0.55), style: StrokeStyle(lineWidth: size * 0.2, lineCap: .round))
+            VitroPane(leading: false)
+                .stroke(tint.opacity(0.92), style: StrokeStyle(lineWidth: size * 0.2, lineCap: .round))
+                .compositingGroup()
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+/// One bar of the "V", from a top corner to the bottom centre. In a 100-unit box the bars run from
+/// (28, 22) / (72, 22) to (50, 78), so with round caps the mark fills the frame edge to edge.
+private struct VitroPane: Shape {
+    var leading: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let unit = min(rect.width, rect.height) / 100
+        let origin = CGPoint(x: rect.midX - 50 * unit, y: rect.midY - 50 * unit)
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: origin.x + x * unit, y: origin.y + y * unit) }
+        var path = Path()
+        path.move(to: point(leading ? 28 : 72, 22))
+        path.addLine(to: point(50, 78))
+        return path
     }
 }
