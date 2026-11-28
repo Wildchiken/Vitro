@@ -64,6 +64,7 @@ protocol SettingsProviding: AnyObject {
     var hasAPIKey: Bool { get }
     var resolvedModel: String { get }
     var thinking: Bool { get }
+    var thinkingEffort: ThinkingEffort { get }
     var search: Bool { get }
     var locale: AppLocale { get }
     var location: UserLocation? { get }
@@ -86,6 +87,7 @@ final class AppSettings: SettingsProviding {
         static let theme = "chat-demo:theme-preference"
         static let ttsVoice = "chat-demo:tts-voice"
         static let thinking = "chat-demo:thinking"
+        static let thinkingEffort = "chat-demo:thinking-effort"
         static let search = "chat-demo:search"
         static let hasSeenOnboarding = "chat-demo:has-seen-onboarding"
         static let apiKeyAccount = "chat-demo:api-key"
@@ -144,12 +146,15 @@ final class AppSettings: SettingsProviding {
         ]
     }
 
-    static let presetModels = ["deepseek-flash", "deepseek-chat", "deepseek-reasoner"]
+    static let presetModels = ChatModel.presets
 
     static func modelDisplayInfo(for id: String) -> ModelDisplayInfo {
         switch id {
         case "deepseek-flash":
             ModelDisplayInfo(id: id, name: tr("modelFlashName"), shortName: "Flash", subtitle: tr("modelFlashDesc"))
+        case "deepseek-v4-pro":
+            ModelDisplayInfo(id: id, name: tr("modelProName"), shortName: "V4 Pro", subtitle: tr("modelProDesc"))
+        // Older replies keep showing the model they were generated with.
         case "deepseek-chat":
             ModelDisplayInfo(id: id, name: tr("modelChatName"), shortName: "Chat", subtitle: tr("modelChatDesc"))
         case "deepseek-reasoner":
@@ -225,9 +230,9 @@ final class AppSettings: SettingsProviding {
     var accountBalance: AccountBalance? = nil
     var isLoadingBalance = false
 
-    var locale: AppLocale {
-        didSet { defaults.set(locale.rawValue, forKey: Keys.locale) }
-    }
+    /// Interface language. Follows the iOS per-app language setting (iOS relaunches the app when it changes);
+    /// only previews and tests assign it directly.
+    var locale: AppLocale
 
     var theme: ThemePreference {
         didSet { defaults.set(theme.rawValue, forKey: Keys.theme) }
@@ -249,6 +254,10 @@ final class AppSettings: SettingsProviding {
 
     var thinking: Bool {
         didSet { defaults.set(thinking, forKey: Keys.thinking) }
+    }
+
+    var thinkingEffort: ThinkingEffort {
+        didSet { defaults.set(thinkingEffort.rawValue, forKey: Keys.thinkingEffort) }
     }
 
     var search: Bool {
@@ -283,11 +292,14 @@ final class AppSettings: SettingsProviding {
         self.apiBaseURL = selected.baseURL
         self.model = selected.model
         self.customSystemPrompt = defaults.string(forKey: Keys.customSystemPrompt) ?? ""
-        locale = defaults.string(forKey: Keys.locale).flatMap(AppLocale.init(rawValue:)) ?? .systemDefault
+        locale = AppLocale.current
+        // The in-app language picker was replaced by the system per-app language setting.
+        defaults.removeObject(forKey: Keys.locale)
         theme = defaults.string(forKey: Keys.theme).flatMap(ThemePreference.init(rawValue:)) ?? .system
         location = defaults.data(forKey: Keys.location).flatMap { try? JSONDecoder().decode(UserLocation.self, from: $0) }
         ttsVoice = defaults.string(forKey: Keys.ttsVoice).flatMap(TTSVoice.init(rawValue:)) ?? .stella
         thinking = defaults.bool(forKey: Keys.thinking)
+        thinkingEffort = defaults.string(forKey: Keys.thinkingEffort).flatMap(ThinkingEffort.init(rawValue:)) ?? .default
         search = defaults.bool(forKey: Keys.search)
         hasSeenOnboarding = defaults.bool(forKey: Keys.hasSeenOnboarding)
     }
@@ -389,9 +401,9 @@ final class AppSettings: SettingsProviding {
 
     var hasAPIKey: Bool { !(apiKey ?? "").isEmpty }
 
+    /// Model used for new requests; legacy ids saved by older versions resolve to their current replacement.
     var resolvedModel: String {
-        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? ChatModel.default : trimmed
+        ChatModel.canonical(model)
     }
 
     /// Snapshot used for a single request.

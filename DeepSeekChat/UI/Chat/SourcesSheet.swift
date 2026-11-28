@@ -123,12 +123,12 @@ private struct SourceCardRow: View {
             }
             .padding(DSSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.elevatedFill, in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
+            .background(Color.elevatedFill, in: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
+                RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
                     .stroke(highlighted ? Color.brand.opacity(0.65) : Color.hairline.opacity(0.75), lineWidth: highlighted ? 1.5 : 0.5)
             )
-            .contentShape(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
         }
         .buttonStyle(.plain)
         .contextMenu {

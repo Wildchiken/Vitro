@@ -331,13 +331,47 @@ struct ParagraphView: View {
     }
 }
 
+/// Bounded memory cache for explicitly user-loaded remote images so scrolling offscreen and back preserves them.
+@MainActor
+private final class RemoteImageMemoryCache {
+    static let shared = RemoteImageMemoryCache()
+    private let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 48
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    func image(for urlString: String) -> UIImage? {
+        cache.object(forKey: urlString as NSString)
+    }
+
+    func store(_ image: UIImage, for urlString: String) {
+        let bytes: Int
+        if let cg = image.cgImage {
+            bytes = cg.bytesPerRow * cg.height
+        } else {
+            bytes = Int(image.size.width * image.size.height * 4)
+        }
+        cache.setObject(image, forKey: urlString as NSString, cost: max(1, bytes))
+    }
+}
+
 private struct MarkdownImageView: View {
     var urlString: String
     var alt: String
 
+    @Environment(\.displayScale) private var displayScale
+    @State private var activeURLString: String
     @State private var loadState: RemoteImageLoadState = .idle
     @State private var decodedImage: UIImage?
     @State private var loadTask: Task<Void, Never>?
+
+    init(urlString: String, alt: String) {
+        self.urlString = urlString
+        self.alt = alt
+        _activeURLString = State(initialValue: urlString)
+    }
 
     private var trimmedAlt: String {
         alt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -348,25 +382,32 @@ private struct MarkdownImageView: View {
     }
 
     private var displayHost: String {
-        RemoteImagePolicy.displayHost(for: urlString)
+        if case let .redirected(_, targetHost) = loadState {
+            return targetHost
+        }
+        return RemoteImagePolicy.displayHost(for: activeURLString)
     }
 
     private var httpsURL: URL? {
-        RemoteImagePolicy.validatedHTTPSURL(urlString)
+        RemoteImagePolicy.validatedHTTPSURL(activeURLString)
+    }
+
+    private var resolvedLoadedImage: UIImage? {
+        decodedImage ?? RemoteImageMemoryCache.shared.image(for: urlString)
     }
 
     var body: some View {
         Group {
-            if httpsURL == nil {
+            if let image = resolvedLoadedImage {
+                loadedImageView(image)
+            } else if httpsURL == nil {
                 blockedCard
-            } else if case .loaded = loadState, let decodedImage {
-                loadedImageView(decodedImage)
             } else {
                 tapToLoadButton
             }
         }
-        .onChange(of: urlString) { _, _ in
-            resetState()
+        .onChange(of: urlString) { _, newValue in
+            resetState(for: newValue)
         }
         .onDisappear {
             loadTask?.cancel()
@@ -383,7 +424,7 @@ private struct MarkdownImageView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: 480)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
             if !trimmedAlt.isEmpty {
                 Text(trimmedAlt)
                     .font(DSFont.caption)
@@ -394,25 +435,42 @@ private struct MarkdownImageView: View {
 
     private var tapToLoadButton: some View {
         let isLoading = (loadState == .loading)
-        let isFailed = (loadState == .failed)
-        let actionText = if isLoading {
+        let isError = (loadState == .failed || loadState == .tooLarge)
+        let actionText: String = switch loadState {
+        case .loading:
             tr("remoteImageLoading")
-        } else if isFailed {
+        case .tooLarge:
+            tr("remoteImageTooLarge")
+        case .failed:
             tr("remoteImageLoadFailed")
-        } else {
+        case let .redirected(_, targetHost):
+            tr("remoteImageRedirectPrompt", ["host": targetHost])
+        default:
             tr("remoteImageTapToLoad")
         }
-        let subtitle = displayHost.isEmpty ? actionText : "\(displayHost) · \(actionText)"
-        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let iconName: String = switch loadState {
+        case .failed, .tooLarge:
+            "exclamationmark.triangle"
+        case .redirected:
+            "arrow.triangle.turn.up.right.diamond"
+        default:
+            "photo"
+        }
+        let subtitle: String = if case .redirected = loadState {
+            actionText
+        } else {
+            displayHost.isEmpty ? actionText : "\(displayHost) · \(actionText)"
+        }
+        let cardShape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
 
         return Button {
             startLoad()
         } label: {
             cardContent(
-                iconName: isFailed ? "exclamationmark.triangle" : "photo",
+                iconName: iconName,
                 isLoading: isLoading,
                 subtitle: subtitle,
-                isError: isFailed,
+                isError: isError,
                 cardShape: cardShape
             )
         }
@@ -425,7 +483,7 @@ private struct MarkdownImageView: View {
         let subtitle = displayHost.isEmpty
             ? tr("remoteImageHTTPSOnly")
             : "\(displayHost) · \(tr("remoteImageHTTPSOnly"))"
-        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
 
         return cardContent(
             iconName: "lock.slash",
@@ -487,22 +545,47 @@ private struct MarkdownImageView: View {
     }
 
     private func startLoad() {
-        guard httpsURL != nil, loadState != .loading else { return }
+        let targetURLString: String
+        if case let .redirected(redirectURL, _) = loadState {
+            targetURLString = redirectURL.absoluteString
+            activeURLString = targetURLString
+        } else {
+            targetURLString = activeURLString
+        }
+        guard RemoteImagePolicy.validatedHTTPSURL(targetURLString) != nil,
+              loadState != .loading else { return }
+
         loadTask?.cancel()
         loadState = .loading
-        let targetURL = urlString
+        let scale = max(1, displayScale)
+        let maxPixelSize = max(480, Int(ceil(640 * scale)))
+        let originalURL = urlString
+
         loadTask = Task {
-            let result = await RemoteImageLoader.shared.load(urlString: targetURL)
+            let result = await RemoteImageLoader.shared.load(urlString: targetURLString)
             guard !Task.isCancelled else { return }
             switch result {
             case let .loaded(data):
-                if let image = UIImage(data: data) {
+                let cgImage = await Task.detached(priority: .userInitiated) {
+                    RemoteImageDecoder.downsampleCGImage(data: data, maxPixelSize: maxPixelSize)
+                }.value
+                guard !Task.isCancelled else { return }
+                if let cgImage {
+                    let image = UIImage(cgImage: cgImage, scale: scale, orientation: .up)
+                    RemoteImageMemoryCache.shared.store(image, for: originalURL)
+                    RemoteImageMemoryCache.shared.store(image, for: targetURLString)
                     decodedImage = image
                     loadState = .loaded(data)
                 } else {
                     decodedImage = nil
                     loadState = .failed
                 }
+            case let .redirected(redirectURL, redirectHost):
+                decodedImage = nil
+                loadState = .redirected(targetURL: redirectURL, targetHost: redirectHost)
+            case .tooLarge:
+                decodedImage = nil
+                loadState = .tooLarge
             case .blockedNonHTTPS:
                 decodedImage = nil
                 loadState = .blockedNonHTTPS
@@ -519,10 +602,11 @@ private struct MarkdownImageView: View {
         }
     }
 
-    private func resetState() {
+    private func resetState(for newURL: String) {
         loadTask?.cancel()
         loadTask = nil
-        decodedImage = nil
+        activeURLString = newURL
+        decodedImage = RemoteImageMemoryCache.shared.image(for: newURL)
         loadState = .idle
     }
 }
@@ -936,7 +1020,7 @@ private func safeLinkURL(_ raw: String) -> URL? {
 #Preview {
     let sampleSources = [
         Source(url: "https://www.deepseek.com", title: "DeepSeek", siteName: "deepseek.com",
-               publishedAt: nil, snippet: "DeepSeek official site", siteIcon: nil, index: 1),
+               publishedAt: nil, snippet: "Example site", siteIcon: nil, index: 1),
         Source(url: "https://github.com/deepseek-ai/chat-demo", title: "chat-demo", siteName: "github.com",
                publishedAt: nil, snippet: "Reference web client", siteIcon: nil, index: 2),
     ]

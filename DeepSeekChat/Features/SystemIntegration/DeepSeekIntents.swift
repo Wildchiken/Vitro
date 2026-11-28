@@ -102,6 +102,8 @@ struct AskDeepSeekIntent: AppIntent {
             let answer = try await AskDeepSeekRunner.ask(
                 question: question,
                 thinking: thinking,
+                // Shortcuts gives up after ~25 s, so DeepThink runs at the lightest strength here.
+                effort: .low,
                 search: search,
                 config: snapshot.config,
                 model: snapshot.model,

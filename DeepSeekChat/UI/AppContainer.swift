@@ -17,6 +17,8 @@ final class AppContainer {
     let chatStore: ChatStore
     let windows: WindowRegistry
     let backgroundCoordinator: any BackgroundGenerationCoordinating
+    /// Notification permission / primer / delivered-notification cleanup for views.
+    let notifications: any GenerationNotificationControlling
     @ObservationIgnored let fallbackToast: any ToastPresenting
 
     init(
@@ -27,7 +29,8 @@ final class AppContainer {
         uploads: UploadManager? = nil,
         drafts: DraftStore? = nil,
         readAloud: ReadAloudController? = nil,
-        backgroundCoordinator: (any BackgroundGenerationCoordinating)? = nil
+        backgroundCoordinator: (any BackgroundGenerationCoordinating)? = nil,
+        notifications: (any GenerationNotificationControlling)? = nil
     ) {
         let resolvedClient = client ?? LiveDeepSeekClient()
         let defaultRepository: any SessionPersisting
@@ -55,6 +58,9 @@ final class AppContainer {
         self.windows = resolvedRegistry
         self.fallbackToast = resolvedToast
         self.backgroundCoordinator = resolvedBackgroundCoordinator
+        // Injected coordinators (tests, previews) get a no-op notification controller unless one is supplied.
+        self.notifications = notifications
+            ?? (backgroundCoordinator == nil ? BackgroundGenerationManager.shared : NoopGenerationNotificationController())
         let store = ChatStore(
             client: resolvedClient,
             repository: resolvedRepository,
@@ -75,10 +81,6 @@ final class AppContainer {
             }
         }
     }
-}
-
-extension ChatStore {
-    static var shared: ChatStore { AppContainer.shared.chatStore }
 }
 
 private struct AppContainerKey: EnvironmentKey {

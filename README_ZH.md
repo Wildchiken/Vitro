@@ -6,7 +6,7 @@ DeepSeek API 的原生 iPhone / iPad 客户端。SwiftUI 编写，不依赖任�
 
 [English](README.md) · 简体中文
 
-> 非官方项目，与 DeepSeek 无关联。需要自备 API Key。
+> 非官方项目，与 DeepSeek 无隶属、授权或背书关系；文中 “DeepSeek” 仅用于说明 API 兼容性。需要自备 API Key。
 
 ## 功能
 
@@ -17,7 +17,7 @@ DeepSeek API 的原生 iPhone / iPad 客户端。SwiftUI 编写，不依赖任�
 - **系统**：分享扩展、小组件、控制中心、快捷指令、Spotlight
 - **数据**：对话保存在本机，API Key 存入钥匙串，支持导入和导出
 
-<p align="center"><img src="docs/assets/gallery_zh.png" alt="抽屉搜索、回答、多窗口与设置" width="100%"></p>
+<p align="center"><img src="docs/assets/gallery_zh.png" alt="抽屉搜索、深色回答与 iPad 分栏" width="100%"></p>
 
 ## 运行
 
@@ -31,7 +31,7 @@ DeepSeek API 的原生 iPhone / iPad 客户端。SwiftUI 编写，不依赖任�
 
 ## 隐私
 
-没有自建服务器。对话、附件、录音，以及你在设置中填写的地区或城市（未设置时不发送；设置后会随对话上下文发送，不限于联网搜索），只会发送到你配置的 API 地址。来源网站的图标直接从来源站点同一主机加载，不跟随跨域名重定向。回答中的远程图片不会自动加载，仅在你点击后通过 HTTPS 从其网址加载。
+没有自建服务器，开发者不收集任何数据，也不做统计分析。API Key 只保存在本机钥匙串，仅发送到你配置的 API 地址。对话、附件、录音，以及你在设置中填写的地区或城市（未设置时不发送；设置后会随对话上下文发送，不限于联网搜索），只会发送到你配置的 API 地址。来源网站的图标直接从来源站点同一主机加载，不跟随跨域名重定向。回答中的远程图片不会自动加载，仅在你点击后通过 HTTPS 从其网址加载。回答内容由 AI 生成，应用内已有标注，请自行甄别后再使用。
 
 ## 参与和许可
 

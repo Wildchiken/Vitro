@@ -21,8 +21,10 @@ final class ChatStore {
     private(set) var activeStreams: [String: ActiveStreamState] = [:]
     private(set) var loadErrors: Set<String> = []
     private(set) var saveErrors: Set<String> = []
-    /// nil = new chat (welcome screen).
-    var activeId: String?
+    /// App-wide "last active chat" fallback used for cache pinning, new-window bootstrap and
+    /// soft-delete bookkeeping. Each window's visible chat is `WindowSessionController.activeSessionId`;
+    /// UI code updates this only through `setLastActiveFallback(_:)`. nil = new chat (welcome screen).
+    private(set) var lastActiveSessionId: String?
     /// Sessions currently generating a reply.
     private(set) var streamingIds: Set<String> = []
     /// Full-text search matches keyed by session id (`nil` result ids = not actively searching).
@@ -52,10 +54,8 @@ final class ChatStore {
         let onUndo: (@MainActor @Sendable () -> Void)?
     }
 
-    @ObservationIgnored var streamTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var cancellingStreams: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var liveReplyProviders: [String: () -> AssistantMessage] = [:]
-    @ObservationIgnored var backgroundExpiredSessions: Set<String> = []
+    /// Per-session stream tasks and live buffers (observable stream UI state lives in `activeStreams` / `streamingIds`).
+    @ObservationIgnored var streams = StreamRuntime()
     @ObservationIgnored private var windowSessionCounts: [String: Int] = [:]
     @ObservationIgnored var titleRequests: Set<String> = [] // session ids allowed to receive a title
     @ObservationIgnored var unsaved: Set<String> = []
@@ -64,8 +64,8 @@ final class ChatStore {
     @ObservationIgnored var pendingDelete: PendingDelete?
     @ObservationIgnored var pendingDeleteCommit: Task<Void, Never>?
     @ObservationIgnored var saveChains: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var access: [String: Int] = [:]
-    @ObservationIgnored var accessCounter = 0
+    /// LRU stamps used by `trimCache()`.
+    @ObservationIgnored var recency = CacheRecency()
     @ObservationIgnored var loads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var derivedCache: [String: DerivedSessionView] = [:]
     @ObservationIgnored var historyEpoch = 0
@@ -116,11 +116,10 @@ final class ChatStore {
         return streamingIds.contains(sessionId)
     }
 
-    var activeSession: Session? { activeId.flatMap { sessionCache[$0] } }
+    var lastActiveSession: Session? { lastActiveSessionId.flatMap { sessionCache[$0] } }
 
     func touch(_ id: String) {
-        accessCounter += 1
-        access[id] = accessCounter
+        recency.touch(id)
     }
 
     func retainWindowSession(_ id: String?) {
@@ -142,17 +141,17 @@ final class ChatStore {
         guard sessionCache.count > Self.sessionCacheLimit else { return }
         let removable = sessionCache.keys
             .filter {
-                $0 != activeId
+                $0 != lastActiveSessionId
                     && (windowSessionCounts[$0] ?? 0) == 0
                     && !streamingIds.contains($0)
                     && !unsaved.contains($0)
                     && !deleting.contains($0)
             }
-            .sorted { (access[$0] ?? 0) < (access[$1] ?? 0) }
+            .sorted { recency.isOlder($0, than: $1) }
         for id in removable.prefix(sessionCache.count - Self.sessionCacheLimit) {
             sessionCache[id] = nil
             derivedCache[id] = nil
-            access[id] = nil
+            recency.forget(id)
         }
     }
 
@@ -192,7 +191,7 @@ final class ChatStore {
         guard var session = sessionCache[id] else { return nil }
         if let stream = activeStreams[id],
            let index = session.messages.firstIndex(where: { $0.id == stream.messageId }) {
-            var liveReply = liveReplyProviders[id]?() ?? stream.reply
+            var liveReply = streams.liveReplies[id]?() ?? stream.reply
             liveReply.parentId = session.messages[index].parentId
             liveReply.selectedChildId = session.messages[index].selectedChildId
             session.messages[index] = .assistant(liveReply)
@@ -203,7 +202,7 @@ final class ChatStore {
     // MARK: Internal Observable Mutators (for extension files)
 
     func setLastActiveFallback(_ id: String?) {
-        activeId = id
+        lastActiveSessionId = id
     }
 
     func setImportingHistory(_ importing: Bool) {
@@ -259,12 +258,12 @@ final class ChatStore {
         removeSearchEntry(for: id)
         pendingFocusMessages.removeValue(forKey: id)
         activeStreams[id] = nil
-        liveReplyProviders[id] = nil
-        backgroundExpiredSessions.remove(id)
+        // The stream task itself was already moved to `streams.cancelling` by `softDelete`.
+        streams.discardLiveReply(for: id)
         windowSessionCounts.removeValue(forKey: id)
         titleRequests.remove(id)
         setStreaming(id, active: false)
-        if wasActive { activeId = nil }
+        if wasActive { lastActiveSessionId = nil }
         sessionCache[id] = nil
         derivedCache[id] = nil
     }
@@ -279,11 +278,10 @@ final class ChatStore {
     func clearDeletedSessionState(_ id: String) {
         unsaved.remove(id)
         pendingFiles[id] = nil
-        access[id] = nil
+        recency.forget(id)
         activeStreams[id] = nil
-        liveReplyProviders[id] = nil
-        cancellingStreams[id] = nil
-        backgroundExpiredSessions.remove(id)
+        streams.discardLiveReply(for: id)
+        streams.cancelling[id] = nil
         windowSessionCounts.removeValue(forKey: id)
         derivedCache[id] = nil
         drafts.clear(id)
@@ -293,7 +291,7 @@ final class ChatStore {
         sessionCache[id] = nil
         loadErrors.remove(id)
         saveErrors.remove(id)
-        if activeId == id { activeId = nil }
+        if lastActiveSessionId == id { lastActiveSessionId = nil }
     }
 
     func resetStateForReplacedHistory(summaries: [SessionSummary]) {
@@ -305,13 +303,11 @@ final class ChatStore {
         isSearching = false
         loads.removeAll()
         activeStreams.removeAll()
-        liveReplyProviders.removeAll()
-        cancellingStreams.removeAll()
-        backgroundExpiredSessions.removeAll()
+        streams.discardAllLiveState()
         windowSessionCounts.removeAll()
         streamingIds.removeAll()
         derivedCache.removeAll()
-        access.removeAll()
+        recency.removeAll()
         unsaved.removeAll()
         pendingFiles.removeAll()
         drafts.clearAll()
@@ -322,7 +318,7 @@ final class ChatStore {
         sessionCache = [:]
         loadErrors = []
         saveErrors = []
-        activeId = nil
+        lastActiveSessionId = nil
     }
 
     // MARK: Lifecycle
@@ -353,7 +349,7 @@ final class ChatStore {
             sessionCache[session.id] = session
             _ = derivedView(for: session.id)
         }
-        activeId = targetId
+        lastActiveSessionId = targetId
     }
     #endif
 
@@ -413,15 +409,15 @@ final class ChatStore {
     func newChat() {
         guard !importingHistory else { return }
         readAloud.stop()
-        activeId = nil
+        lastActiveSessionId = nil
         trimCache()
     }
 
     func select(_ id: String) {
         guard !importingHistory, sessions.contains(where: { $0.id == id }) else { return }
-        if activeId != id { readAloud.stop() }
+        if lastActiveSessionId != id { readAloud.stop() }
         touch(id)
-        activeId = id
+        lastActiveSessionId = id
         ensureLoaded(id)
         trimCache()
     }
@@ -514,7 +510,7 @@ final class ChatStore {
         guard let sessionId, let session = sessionCache[sessionId] else {
             return settings.resolvedModel
         }
-        return session.model ?? lastAssistantModel(in: session) ?? settings.resolvedModel
+        return (session.model ?? lastAssistantModel(in: session)).map(ChatModel.canonical) ?? settings.resolvedModel
     }
 
     func resolvedThinking(for sessionId: String?) -> Bool {
@@ -590,7 +586,7 @@ final class ChatStore {
 
     func stop(_ sessionId: String) {
         readAloud.stop()
-        streamTasks[sessionId]?.cancel()
+        streams.tasks[sessionId]?.cancel()
     }
 
     private func makeReply(for sessionId: String, overrideModel: String? = nil) -> AssistantMessage {
@@ -609,7 +605,7 @@ final class ChatStore {
     }
 
     private func canModify(_ sessionId: String) -> Bool {
-        !importingHistory && !deleting.contains(sessionId) && streamTasks[sessionId] == nil && sessionCache[sessionId] != nil
+        !importingHistory && !deleting.contains(sessionId) && streams.tasks[sessionId] == nil && sessionCache[sessionId] != nil
     }
 
     /// Sends the latest draft of a session; nil creates a new session inheriting current draft settings.
@@ -628,6 +624,12 @@ final class ChatStore {
     ) -> String? {
         let resolvedDraftKey = draftKey ?? targetSessionId
         guard !importingHistory, ready, let prepared = drafts.prepareDraft(resolvedDraftKey) else { return nil }
+        // V4 Pro has no image input; stop before sending instead of surfacing an API 400.
+        let targetModel = targetSessionId.map { resolvedModel(for: $0) } ?? settings.resolvedModel
+        if !ChatModel.supportsImages(targetModel), prepared.files.contains(where: \.attachment.isImage) {
+            toast.show(L10n.t("modelNoImageSupport", locale: settings.locale), style: .error, link: nil, linkTitle: nil)
+            return nil
+        }
         let now = Date()
         var sessionId = targetSessionId ?? ""
         if let targetSessionId {
@@ -650,7 +652,7 @@ final class ChatStore {
             sessionCache[session.id] = session
             derivedCache[session.id] = nil
             if makeActive {
-                activeId = session.id
+                lastActiveSessionId = session.id
             }
         }
         guard let current = sessionCache[sessionId] else { return nil }
@@ -752,5 +754,58 @@ final class ChatStore {
         updateReply(sessionId, reply)
         persist(sessionId)
         startStream(sessionId, reply: reply, request: StreamRequest(history: Array(path[..<(index - 1)]), question: question))
+    }
+}
+
+// MARK: - Grouped per-session bookkeeping
+
+/// Non-observable streaming bookkeeping, grouped so every cleanup path clears the same fields.
+struct StreamRuntime {
+    /// Running SSE tasks by session id.
+    var tasks: [String: Task<Void, Never>] = [:]
+    /// Tasks cancelled by a soft delete, awaited before the delete commits.
+    var cancelling: [String: Task<Void, Never>] = [:]
+    /// Live reply buffers read by `session(_:)` while a stream is in flight.
+    var liveReplies: [String: () -> AssistantMessage] = [:]
+    /// Sessions whose background execution time ran out mid-stream.
+    var expiredInBackground: Set<String> = []
+
+    func hasLiveWork(_ id: String) -> Bool {
+        tasks[id] != nil || liveReplies[id] != nil
+    }
+
+    mutating func discardLiveReply(for id: String) {
+        liveReplies[id] = nil
+        expiredInBackground.remove(id)
+    }
+
+    /// Drops buffers and cancellations for every session; running `tasks` are left to their owners.
+    mutating func discardAllLiveState() {
+        liveReplies.removeAll()
+        cancelling.removeAll()
+        expiredInBackground.removeAll()
+    }
+}
+
+/// Monotonic access stamps for least-recently-used cache trimming.
+struct CacheRecency {
+    private var stamps: [String: Int] = [:]
+    private var counter = 0
+
+    mutating func touch(_ id: String) {
+        counter += 1
+        stamps[id] = counter
+    }
+
+    mutating func forget(_ id: String) {
+        stamps[id] = nil
+    }
+
+    mutating func removeAll() {
+        stamps.removeAll()
+    }
+
+    func isOlder(_ lhs: String, than rhs: String) -> Bool {
+        (stamps[lhs] ?? 0) < (stamps[rhs] ?? 0)
     }
 }

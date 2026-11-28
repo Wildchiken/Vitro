@@ -45,7 +45,7 @@ struct MathBlockView: View {
             } else {
                 let estimatedHeight = max(38, ceil(fontSize * 2.3))
                 let estimatedWidth = min(260, max(120, CGFloat(tex.count) * fontSize * 0.35))
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
                     .fill(Color.subtleFill.opacity(0.65))
                     .frame(width: estimatedWidth, height: estimatedHeight)
                     .padding(.vertical, 4)
@@ -136,9 +136,9 @@ struct TableBlockView: View {
             }
             .excludesDrawerGesture(true)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
                 .stroke(Color.hairline, lineWidth: 0.5)
         )
     }

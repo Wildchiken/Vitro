@@ -12,6 +12,7 @@ enum AskDeepSeekRunner {
     static func ask(
         question: String,
         thinking: Bool,
+        effort: ThinkingEffort = .default,
         search: Bool = false,
         config: APIConfig,
         model: String,
@@ -40,7 +41,8 @@ enum AskDeepSeekRunner {
                 thinking: thinking,
                 latestReminder: latestReminder
             ),
-            thinking: .init(type: thinking ? "enabled" : "disabled"),
+            thinking: thinking,
+            effort: effort,
             tools: ReplyLogic.serverTools(search: search),
             title: nil
         )

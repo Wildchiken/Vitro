@@ -22,7 +22,7 @@ extension ChatStore {
     func startStream(_ sessionId: String, reply: AssistantMessage, request: StreamRequest) {
         if (sessionCache[sessionId]?.title ?? "").isEmpty { titleRequests.insert(sessionId) }
         setStreaming(sessionId, active: true)
-        streamTasks[sessionId] = Task { [weak self] in
+        streams.tasks[sessionId] = Task { [weak self] in
             await self?.runStream(sessionId, initial: reply, request: request)
         }
     }
@@ -149,8 +149,8 @@ extension ChatStore {
 
     func handleBackgroundExpiration(_ sessionId: String, replyId: String) {
         guard activeStreams[sessionId]?.messageId == replyId else { return }
-        backgroundExpiredSessions.insert(sessionId)
-        streamTasks[sessionId]?.cancel()
+        streams.expiredInBackground.insert(sessionId)
+        streams.tasks[sessionId]?.cancel()
     }
 
     /// Prepares attachments, sends the request and consumes the stream. Deltas are batched into
@@ -159,7 +159,7 @@ extension ChatStore {
     func runStream(_ sessionId: String, initial: AssistantMessage, request: StreamRequest) async {
         let buffer = ReplyBuffer(initial)
         let replyId = initial.id
-        liveReplyProviders[sessionId] = { buffer.reply }
+        streams.liveReplies[sessionId] = { buffer.reply }
         setActiveStream(sessionId, state: ActiveStreamState(sessionId: sessionId, initial: initial))
         backgroundCoordinator.beginGeneration(sessionId: sessionId) { [weak self] in
             self?.handleBackgroundExpiration(sessionId, replyId: replyId)
@@ -187,10 +187,10 @@ extension ChatStore {
             backgroundCoordinator.endGeneration(sessionId: sessionId)
             let isCurrentStream = (activeStreams[sessionId]?.messageId == replyId)
             if isCurrentStream {
-                liveReplyProviders[sessionId] = nil
+                streams.liveReplies[sessionId] = nil
                 setActiveStream(sessionId, state: nil)
                 setStreaming(sessionId, active: false)
-                streamTasks[sessionId] = nil
+                streams.tasks[sessionId] = nil
                 if sessionCache[sessionId] != nil && pendingDelete?.id != sessionId && !deleting.contains(sessionId) {
                     updateReply(sessionId, buffer.reply)
                     if !importingHistory, titleRequests.contains(sessionId),
@@ -243,7 +243,8 @@ extension ChatStore {
                     messages: ReplyLogic.requestMessages(history: prepared.history, question: prepared.question,
                                                          prefix: prepared.prefix, thinking: initial.thinking ?? false,
                                                          latestReminder: latestReminder),
-                    thinking: .init(type: initial.thinking == true ? "enabled" : "disabled"),
+                    thinking: initial.thinking == true,
+                    effort: settings.thinkingEffort,
                     tools: ReplyLogic.serverTools(search: initial.search ?? false),
                     title: titleRequests.contains(sessionId) ? .init(enabled: true) : nil
                 )
@@ -267,7 +268,7 @@ extension ChatStore {
                 break
             } catch {
                 if Task.isCancelled || error is CancellationError {
-                    let expiredInBackground = backgroundExpiredSessions.remove(sessionId) != nil
+                    let expiredInBackground = streams.expiredInBackground.remove(sessionId) != nil
                     reply = ReplyLogic.settle(reply, status: .stopped, now: Date())
                     if expiredInBackground {
                         reply.interruptedByBackground = true
@@ -286,7 +287,7 @@ extension ChatStore {
                     attempt += 1
                     try? await Task.sleep(for: .seconds(delay))
                     if Task.isCancelled {
-                        let expiredInBackground = backgroundExpiredSessions.remove(sessionId) != nil
+                        let expiredInBackground = streams.expiredInBackground.remove(sessionId) != nil
                         reply = ReplyLogic.settle(reply, status: .stopped, now: Date())
                         if expiredInBackground {
                             reply.interruptedByBackground = true

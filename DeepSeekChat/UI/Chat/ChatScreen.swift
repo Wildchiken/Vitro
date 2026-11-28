@@ -50,25 +50,18 @@ struct ChatScreen: View {
         return result
     }
 
-    private var isCenteredWelcomeLayout: Bool {
-        activeSessionId == nil && sizeClass == .regular
-    }
 
     var body: some View {
         let sessionId = activeSessionId
         ZStack {
             Color.chatBackground.ignoresSafeArea()
 
-            if isCenteredWelcomeLayout {
-                CenteredWelcomeScreen()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                content(sessionId)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        bottomDock(sessionId: sessionId)
-                    }
-            }
+            // One layout everywhere: the composer stays at the bottom, so it doesn't jump between welcome and chat.
+            content(sessionId)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomDock(sessionId: sessionId)
+                }
 
 #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-previewRemoteImageCheck") {
@@ -96,7 +89,7 @@ struct ChatScreen: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: DSSpacing.xs) {
                 if !store.saveErrors.isEmpty {
-                    let cardShape = RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
+                    let cardShape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
                     HStack(spacing: DSSpacing.sm) {
                         DSIconView(icon: .warning, relativeTo: .footnote, size: 14)
                             .foregroundStyle(Color.errorText)
@@ -158,6 +151,14 @@ struct ChatScreen: View {
                 modelMenuTitle(sessionId: sessionId)
             }
 
+            if sessionId == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Image(systemName: "square.and.pencil")
+                        .foregroundStyle(Color.tertiaryText)
+                        .accessibilityHidden(true)
+                }
+            }
+
             if let sessionId {
                 if sizeClass == .regular, let markdown = store.exportMarkdown(for: sessionId) {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -202,7 +203,7 @@ struct ChatScreen: View {
     }
 
     private var notificationPrimerBanner: some View {
-        let cardShape = RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
         return HStack(spacing: DSSpacing.sm) {
             Image(systemName: "bell.badge")
                 .font(DSFont.rowTitle)
@@ -218,7 +219,7 @@ struct ChatScreen: View {
 
             Button(tr("notificationPrimerEnable")) {
                 Task {
-                    _ = await BackgroundGenerationManager.shared.requestProminentAuthorization()
+                    _ = await container.notifications.requestProminentAuthorization()
                     router.showNotificationPrimer = false
                 }
             }
@@ -257,7 +258,6 @@ struct ChatScreen: View {
         let activeModel = store.resolvedModel(for: sessionId)
         let info = AppSettings.modelDisplayInfo(for: activeModel)
         let activeName = info.name
-        let displayModelName = dynamicTypeSize.isAccessibilitySize ? info.shortName : info.name
         let hasSession = sessionId != nil
         let maxW = principalMaxWidth(hasSession: hasSession)
 
@@ -277,35 +277,16 @@ struct ChatScreen: View {
                 }
             }
         } label: {
-            Group {
-                if hasSession {
-                    VStack(spacing: 1) {
-                        Text(title)
-                            .font(DSFont.navTitle)
-                            .foregroundStyle(Color.primaryText)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        HStack(spacing: 3) {
-                            Text(displayModelName)
-                                .font(.caption)
-                                .foregroundStyle(Color.secondaryText)
-                                .lineLimit(1)
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 8.5, weight: .semibold))
-                                .foregroundStyle(Color.tertiaryText)
-                        }
-                    }
-                } else {
-                    HStack(spacing: 4) {
-                        Text(displayModelName)
-                            .font(DSFont.navTitle)
-                            .foregroundStyle(Color.primaryText)
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color.secondaryText)
-                    }
-                }
+            // One line only: the model is the title; the chat's own title lives in the drawer.
+            HStack(spacing: 4) {
+                Text(info.shortName)
+                    .font(DSFont.navTitle)
+                    .foregroundStyle(Color.primaryText)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .imageScale(.small)
+                    .foregroundStyle(Color.secondaryText)
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .frame(maxWidth: maxW)
@@ -315,7 +296,8 @@ struct ChatScreen: View {
         .frame(maxWidth: maxW)
         .tint(nil)
         .sensoryFeedback(.selection, trigger: activeModel)
-        .accessibilityLabel(hasSession ? "\(title), \(activeName)" : activeName)
+        // The chat title is no longer shown here, so VoiceOver reads only what is on screen.
+        .accessibilityLabel(activeName)
         .accessibilityHint(tr("switchModel"))
         .accessibilityIdentifier("chat.modelMenu")
     }
@@ -428,15 +410,15 @@ struct ChatScreen: View {
     @ViewBuilder
     private func bottomDock(sessionId: String?) -> some View {
         VStack(spacing: DSSpacing.xs) {
-            ChatInputBar(sessionId: sessionId, isCenteredWelcome: false)
-            if sessionId == nil && !dynamicTypeSize.isAccessibilitySize {
-                Text(tr("contentCaveat"))
-                    .font(DSFont.caption)
-                    .foregroundStyle(Color.tertiaryText)
-                    .multilineTextAlignment(.center)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .padding(.horizontal, DSSpacing.lg)
-            }
+            ChatInputBar(sessionId: sessionId)
+            Text(tr("contentCaveat"))
+                .font(DSFont.caption)
+                .foregroundStyle(Color.tertiaryText)
+                .multilineTextAlignment(.center)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .padding(.horizontal, DSSpacing.lg)
         }
         .padding(.top, DSSpacing.xs)
         .padding(.bottom, DSSpacing.xs)
@@ -479,6 +461,11 @@ struct ChatScreen: View {
 
 @MainActor
 private func timeOfDayGreeting(for date: Date = Date()) -> String {
+#if DEBUG
+    if ProcessInfo.processInfo.arguments.contains("-previewShowcase") {
+        return tr("greetingMorning")
+    }
+#endif
     let hour = Calendar.current.component(.hour, from: date)
     switch hour {
     case 5..<12: return tr("greetingMorning")
@@ -487,196 +474,30 @@ private func timeOfDayGreeting(for date: Date = Date()) -> String {
     }
 }
 
-/// Compact / portrait welcome: serene hero and optional real example questions when ready.
+/// Welcome: brand mark and one greeting line, nothing else (design spec).
 private struct CompactWelcomeView: View {
-    @Environment(\.appContainer) private var container
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    private var settings: AppSettings { container.settings }
-
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: 0) {
-                    Spacer(minLength: DSSpacing.xl)
-
-                    VStack(spacing: DSSpacing.md + 2) {
-                        VitroBrandMark(size: 44)
-
-                        Text(timeOfDayGreeting())
-                            .font(DSFont.title)
-                            .tracking(-0.4)
-                            .foregroundStyle(Color.primaryText)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, DSSpacing.lg)
-                    .ignoresSafeArea(.keyboard, edges: .bottom)
-
-                    Spacer(minLength: DSSpacing.xl)
-
-                    if settings.hasAPIKey {
-                        ExampleQuestionsView()
-                            .padding(.horizontal, DSSpacing.lg)
-                            .padding(.bottom, DSSpacing.xs)
-                    } else {
-                        Spacer(minLength: DSSpacing.xl)
-                    }
-
-                    if dynamicTypeSize.isAccessibilitySize {
-                        Text(tr("contentCaveat"))
-                            .font(DSFont.caption)
-                            .foregroundStyle(Color.tertiaryText)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            .padding(.horizontal, DSSpacing.lg)
-                            .padding(.top, DSSpacing.md)
-                            .padding(.bottom, DSSpacing.sm)
-                    }
+                VStack(spacing: DSSpacing.md) {
+                    VitroBrandMark(size: 44)
+                    Text(timeOfDayGreeting())
+                        .font(DSFont.title)
+                        .foregroundStyle(Color.primaryText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("welcome.greeting")
                 }
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
-                .padding(.bottom, DSSpacing.sm)
+                .padding(.horizontal, DSSpacing.lg)
+                // Slightly above center, like the spec mockup.
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height * 0.85)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
             .scrollIndicators(.hidden)
-            .softScrollEdges(.all)
             .onTapGesture { dismissKeyboard() }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
-    }
-}
-
-/// Regular-width welcome (iPad / wide layout): pairs calm greeting and centered composer.
-private struct CenteredWelcomeScreen: View {
-    @Environment(\.appContainer) private var container
-    private var settings: AppSettings { container.settings }
-
-    var body: some View {
-        GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: 0) {
-                    Spacer(minLength: DSSpacing.xl)
-
-                    VStack(spacing: DSSpacing.xl) {
-                        HStack(spacing: DSSpacing.sm + 2) {
-                            VitroBrandMark(size: 38)
-                            Text(timeOfDayGreeting())
-                                .font(DSFont.title)
-                                .tracking(-0.4)
-                                .foregroundStyle(Color.primaryText)
-                        }
-                        .multilineTextAlignment(.center)
-
-                        ChatInputBar(sessionId: nil, isCenteredWelcome: true)
-
-                        if settings.hasAPIKey {
-                            ExampleQuestionsView()
-                        }
-                    }
-                    .frame(maxWidth: DSLayout.readableWidth)
-                    .padding(.horizontal, DSSpacing.lg)
-
-                    Spacer(minLength: DSSpacing.xl)
-
-                    Text(tr("contentCaveat"))
-                        .font(DSFont.caption)
-                        .foregroundStyle(Color.tertiaryText)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                        .padding(.horizontal, DSSpacing.lg)
-                        .padding(.bottom, DSSpacing.md + 2)
-                }
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .scrollDismissesKeyboard(.interactively)
-            .scrollIndicators(.hidden)
-            .contentShape(Rectangle())
-            .onTapGesture { dismissKeyboard() }
-        }
-    }
-}
-
-private struct ExampleQuestionsView: View {
-    @Environment(\.appContainer) private var container
-    @Environment(\.windowSession) private var windowSession
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private struct PromptItem: Identifiable {
-        let icon: String
-        let key: String
-        var id: String { key }
-    }
-
-    private let items: [PromptItem] = [
-        PromptItem(icon: "atom", key: "examplePrompt1"),
-        PromptItem(icon: "swift", key: "examplePrompt2"),
-        PromptItem(icon: "map", key: "examplePrompt3"),
-        PromptItem(icon: "checklist", key: "examplePrompt4")
-    ]
-
-    private var useSingleColumn: Bool {
-        dynamicTypeSize.isAccessibilitySize
-    }
-
-    private var visibleItems: [PromptItem] {
-        horizontalSizeClass == .regular ? Array(items.prefix(3)) : items
-    }
-
-    private var columns: [GridItem] {
-        let count = useSingleColumn ? 1 : (horizontalSizeClass == .regular ? 3 : 2)
-        return Array(repeating: GridItem(.flexible(), spacing: DSSpacing.sm, alignment: .top), count: count)
-    }
-
-    var body: some View {
-        if useSingleColumn {
-            VStack(spacing: DSSpacing.sm) {
-                ForEach(visibleItems) { item in
-                    cardButton(for: item)
-                }
-            }
-        } else {
-            LazyVGrid(columns: columns, spacing: DSSpacing.sm) {
-                ForEach(visibleItems) { item in
-                    cardButton(for: item)
-                }
-            }
-        }
-    }
-
-    private func cardButton(for item: PromptItem) -> some View {
-        Button {
-            withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
-                container.drafts.setText(tr(item.key), for: windowSession.activeNewChatDraftKey)
-            }
-            windowSession.router.focusComposer()
-        } label: {
-            VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                Image(systemName: item.icon)
-                    .font(DSFont.meta.weight(.medium))
-                    .foregroundStyle(Color.secondaryText)
-                    .accessibilityHidden(true)
-
-                Text(tr(item.key))
-                    .font(DSFont.meta)
-                    .foregroundStyle(Color.primaryText)
-                    .lineLimit(useSingleColumn ? nil : 3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(DSSpacing.md)
-            .frame(maxWidth: .infinity, maxHeight: useSingleColumn ? nil : .infinity, alignment: .topLeading)
-            .elevatedSurface(in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .hoverEffect(.lift)
-        .accessibilityIdentifier("welcome.exampleCard.\(item.key)")
     }
 }
 
@@ -786,10 +607,10 @@ struct MessageListView: View {
                         .padding(highlightedMessageId == message.id ? DSSpacing.xs : 0)
                         .background {
                             if highlightedMessageId == message.id {
-                                RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
+                                RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
                                     .fill(Color.brand.opacity(0.08))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
+                                        RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
                                             .strokeBorder(Color.brand.opacity(0.28), lineWidth: 1)
                                     )
                             }
@@ -970,10 +791,11 @@ struct MessageListView: View {
 
     private func turnTopPadding(at index: Int, in path: [Message]) -> CGFloat {
         guard index > 0 else { return 0 }
+        // Design spec: 12 pt between a question and its reply, 24 pt between turns.
         if case .user = path[index - 1], case .assistant = path[index] {
-            return DSSpacing.lg
+            return DSSpacing.md
         }
-        return DSSpacing.xxl
+        return DSSpacing.xl
     }
 }
 

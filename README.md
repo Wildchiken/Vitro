@@ -6,7 +6,7 @@ Native iPhone and iPad client for the DeepSeek API. Built with SwiftUI and zero 
 
 English · [简体中文](README_ZH.md)
 
-> Unofficial client, not affiliated with DeepSeek. Bring your own API key.
+> Unofficial client. Not affiliated with, endorsed by, or sponsored by DeepSeek; "DeepSeek" is used here only to describe API compatibility. Bring your own API key.
 
 ## Features
 
@@ -17,7 +17,7 @@ English · [简体中文](README_ZH.md)
 - **System**: Share Extension, Widgets, Control Center, Shortcuts, and Spotlight
 - **Data**: Local on-device storage, Keychain API key storage, and archive import/export
 
-<p align="center"><img src="docs/assets/gallery.png" alt="Drawer search, dark reply, iPad multi-window, and settings" width="100%"></p>
+<p align="center"><img src="docs/assets/gallery.png" alt="Drawer search, dark reply, and iPad split view" width="100%"></p>
 
 ## Getting Started
 
@@ -31,7 +31,7 @@ To run on a physical device, run `cp Config/Local.xcconfig.example Config/Local.
 
 ## Privacy
 
-No backend server. Conversations, attachments, audio, and—if you set a location in Settings—your selected region or city are sent only to your configured API endpoint (location is included in chat context even when web search is off, and omitted when unset). Source favicons load directly from each source website's own host without following cross-host redirects. Remote images in replies are not loaded automatically and are fetched over HTTPS from their URL only after you tap to load them.
+No backend server and no developer-side data collection or analytics. Your API key is stored only in the on-device Keychain and sent only to your configured API endpoint. Conversations, attachments, audio, and—if you set a location in Settings—your selected region or city are sent only to your configured API endpoint (location is included in chat context even when web search is off, and omitted when unset). Source favicons load directly from each source website's own host without following cross-host redirects. Remote images in replies are not loaded automatically and are fetched over HTTPS from their URL only after you tap to load them. Replies are AI-generated and labeled as such in the app; please review them before relying on them.
 
 ## Contributing & License
 

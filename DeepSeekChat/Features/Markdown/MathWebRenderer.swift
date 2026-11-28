@@ -22,7 +22,7 @@ struct MathSnapshot: Sendable {
 /// Uses per-key async waiter resumption rather than broad Observation tracking so completing one formula
 /// only updates the specific message view waiting on that key.
 @MainActor
-final class MathSnapshotStore: NSObject, WKNavigationDelegate {
+final class MathSnapshotStore: NSObject, WKNavigationDelegate, WKUIDelegate {
     static let shared = MathSnapshotStore()
 
     private var snapshots: [MathRenderKey: MathSnapshot] = [:]
@@ -33,6 +33,7 @@ final class MathSnapshotStore: NSObject, WKNavigationDelegate {
     private var pendingSet: Set<MathRenderKey> = []
     private var isProcessing = false
     private var webView: WKWebView?
+    private var didAllowInitialLoad = false
     private var pageReady = false
     private var readyContinuations: [CheckedContinuation<Void, Never>] = []
     private var keyOrder: [MathRenderKey] = []
@@ -256,37 +257,194 @@ final class MathSnapshotStore: NSObject, WKNavigationDelegate {
         }
     }
 
+    /// Formulas laid out and snapshotted together; bounded so one snapshot stays a reasonable size.
+    private static let maxBatchSize = 16
+    private static let maxBatchHeight: Double = 3600
+
     private func drainQueue() async {
         defer { isProcessing = false }
         while !pending.isEmpty {
-            let key = pending.removeFirst()
-            pendingSet.remove(key)
-            if let cached = cachedSnapshot(for: key) {
-                resumeWaiters(for: key, with: cached)
-                continue
+            var batch: [MathRenderKey] = []
+            while !pending.isEmpty, batch.count < Self.maxBatchSize {
+                let key = pending.removeFirst()
+                pendingSet.remove(key)
+                if let cached = cachedSnapshot(for: key) {
+                    resumeWaiters(for: key, with: cached)
+                } else if failedKeys.contains(key) {
+                    resumeWaiters(for: key, with: nil)
+                } else if waiters[key] != nil {
+                    batch.append(key)
+                }
             }
-            if failedKeys.contains(key) {
-                resumeWaiters(for: key, with: nil)
-                continue
-            }
-            guard waiters[key] != nil else { continue }
-            if let snap = await render(key) {
-                storeInMemory(snap, for: key)
-                persistToDisk(snap, for: key)
-                resumeWaiters(for: key, with: snap)
-            } else {
-                if failedKeys.count >= Self.maxCached { failedKeys.removeAll() }
-                failedKeys.insert(key)
-                resumeWaiters(for: key, with: nil)
+            guard !batch.isEmpty else { continue }
+            let results = await renderBatch(batch)
+            for (key, snap) in zip(batch, results) {
+                if let snap {
+                    storeInMemory(snap, for: key)
+                    persistToDisk(snap, for: key)
+                    resumeWaiters(for: key, with: snap)
+                } else {
+                    if failedKeys.count >= Self.maxCached { failedKeys.removeAll() }
+                    failedKeys.insert(key)
+                    resumeWaiters(for: key, with: nil)
+                }
             }
         }
+    }
+
+    /// Loads KaTeX into the offscreen web view ahead of the first formula (about 2 s on a cold start).
+    func prewarm() {
+        guard webView == nil else { return }
+        Task { _ = await ensureLoadedWebView() }
     }
 
     private func ensureLoadedWebView() async -> WKWebView? {
         if let webView, pageReady { return webView }
         if webView == nil {
+            let html = """
+            <!doctype html>
+            <html>
+            <head>
+              <meta charset="utf-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+              <meta http-equiv="Content-Security-Policy" content="\(WebRenderSecurity.katexCSP)">
+              <link rel="stylesheet" href="katex.min.css">
+              <script src="katex.min.js"></script>
+              <style>
+                html, body {
+                  margin: 0;
+                  padding: 0;
+                  background: transparent;
+                  overflow: visible;
+                }
+                #batch {
+                  position: absolute;
+                  top: 12px;
+                  left: 12px;
+                }
+                .row {
+                  display: block;
+                  width: max-content;
+                  margin-bottom: 12px;
+                }
+                .stage {
+                  display: inline-block;
+                  white-space: nowrap;
+                }
+                .stage.inline-math {
+                  padding: 2px 10px;
+                  line-height: 1;
+                }
+                .stage.inline-math .katex {
+                  font-size: 1.0em !important;
+                  line-height: 1 !important;
+                }
+                .stage.display-math {
+                  padding: 3px 6px;
+                }
+                .target {
+                  display: inline;
+                }
+                .katex-display {
+                  margin: 0 !important;
+                  text-align: left !important;
+                }
+                .probe {
+                  display: inline-block;
+                  width: 0;
+                  height: 0;
+                  overflow: hidden;
+                  vertical-align: baseline;
+                }
+              </style>
+            </head>
+            <body>
+              <div id="batch"></div>
+              <script>
+                // Renders several formulas in one layout pass so they share one font wait and one snapshot.
+                // Each item sits on its own row; returned rects are in page coordinates.
+                window.__renderBatch = async function(items) {
+                  if (typeof katex === 'undefined') {
+                    return items.map(() => ({ ok: false, error: 'katex missing' }));
+                  }
+                  const batch = document.getElementById('batch');
+                  batch.innerHTML = '';
+                  const rows = items.map((item) => {
+                    const row = document.createElement('div');
+                    row.className = 'row';
+                    const stage = document.createElement('span');
+                    stage.className = 'stage ' + (item.displayMode ? 'display-math' : 'inline-math');
+                    stage.style.fontSize = item.fontSize + 'px';
+                    stage.style.color = item.color;
+                    const target = document.createElement('span');
+                    target.className = 'target';
+                    const probe = document.createElement('span');
+                    probe.className = 'probe';
+                    stage.appendChild(target);
+                    stage.appendChild(probe);
+                    row.appendChild(stage);
+                    batch.appendChild(row);
+                    try {
+                      katex.render(item.tex, target, { displayMode: item.displayMode, throwOnError: true, strict: false });
+                      return { stage, target, probe, ok: true };
+                    } catch (e) {
+                      row.style.display = 'none';
+                      return { ok: false, error: String(e) };
+                    }
+                  });
+                  if (document.fonts) {
+                    const sizes = [...new Set(items.map((i) => i.fontSize))];
+                    await Promise.all(sizes.flatMap((size) => [
+                      document.fonts.load('400 ' + size + 'px KaTeX_Main'),
+                      document.fonts.load('italic 400 ' + size + 'px KaTeX_Math')
+                    ])).catch(() => {});
+                    if (document.fonts.ready) { await document.fonts.ready; }
+                  }
+                  void batch.offsetHeight;
+                  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                  return rows.map((row) => {
+                    if (!row.ok) { return { ok: false, error: row.error }; }
+                    const sr = row.stage.getBoundingClientRect();
+                    const pr = row.probe.getBoundingClientRect();
+                    let minLeft = sr.left, minTop = sr.top, maxRight = sr.right, maxBottom = sr.bottom;
+                    const katexHtml = row.target.querySelector('.katex-html');
+                    if (katexHtml) {
+                      for (const el of katexHtml.querySelectorAll('span')) {
+                        const r = el.getBoundingClientRect();
+                        if (r.width > 0 && r.height > 0) {
+                          if (r.left < minLeft) minLeft = r.left;
+                          if (r.top < minTop) minTop = r.top;
+                          if (r.right > maxRight) maxRight = r.right;
+                          if (r.bottom > maxBottom) maxBottom = r.bottom;
+                        }
+                      }
+                    }
+                    const x = Math.max(0, Math.floor(minLeft));
+                    const y = Math.max(0, Math.floor(minTop));
+                    const w = Math.ceil(maxRight - x) + 2;
+                    const h = Math.ceil(maxBottom - y);
+                    const displayMode = row.stage.classList.contains('display-math');
+                    const depth = displayMode ? 0 : Math.max(0, (y + h) - pr.bottom);
+                    return { ok: true, x: x, y: y, width: w, height: h, depth: depth };
+                  });
+                };
+                window.__clearBatch = function() { document.getElementById('batch').innerHTML = ''; };
+              </script>
+            </body>
+            </html>
+            """
+
             let config = WKWebViewConfiguration()
             config.suppressesIncrementalRendering = false
+            config.websiteDataStore = .nonPersistent()
+            config.setURLSchemeHandler(
+                OfflineBundleSchemeHandler(
+                    pageFilename: WebRenderSecurity.katexPageFilename,
+                    html: html,
+                    csp: WebRenderSecurity.katexCSP
+                ),
+                forURLScheme: WebRenderSecurity.scheme
+            )
             let view = WKWebView(frame: CGRect(x: -4000, y: -4000, width: 1200, height: 600), configuration: config)
             view.isOpaque = false
             view.backgroundColor = .clear
@@ -301,121 +459,11 @@ final class MathSnapshotStore: NSObject, WKNavigationDelegate {
             view.isUserInteractionEnabled = false
             view.accessibilityElementsHidden = true
             view.navigationDelegate = self
+            view.uiDelegate = self
             attachOffscreen(view)
+            self.didAllowInitialLoad = false
             self.webView = view
-
-            let html = """
-            <!doctype html>
-            <html>
-            <head>
-              <meta charset="utf-8">
-              <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <link rel="stylesheet" href="katex.min.css">
-              <script src="katex.min.js"></script>
-              <style>
-                html, body {
-                  margin: 0;
-                  padding: 0;
-                  background: transparent;
-                  overflow: visible;
-                }
-                #stage {
-                  position: fixed;
-                  top: 12px;
-                  left: 12px;
-                  display: inline-block;
-                  white-space: nowrap;
-                }
-                #stage.inline-math {
-                  padding: 2px 10px;
-                  line-height: 1;
-                }
-                #stage.inline-math .katex {
-                  font-size: 1.0em !important;
-                  line-height: 1 !important;
-                }
-                #stage.display-math {
-                  padding: 3px 6px;
-                }
-                #target {
-                  display: inline;
-                }
-                .katex-display {
-                  margin: 0 !important;
-                  text-align: left !important;
-                }
-                #probe {
-                  display: inline-block;
-                  width: 0;
-                  height: 0;
-                  overflow: hidden;
-                  vertical-align: baseline;
-                }
-              </style>
-            </head>
-            <body>
-              <div id="stage"><span id="target"></span><span id="probe"></span></div>
-              <script>
-                window.__renderMath = async function(tex, displayMode, fontSize, color) {
-                  if (typeof katex === 'undefined') {
-                    return { ok: false, error: 'katex missing' };
-                  }
-                  const stage = document.getElementById('stage');
-                  const target = document.getElementById('target');
-                  const probe = document.getElementById('probe');
-                  stage.className = displayMode ? 'display-math' : 'inline-math';
-                  stage.style.fontSize = fontSize + 'px';
-                  stage.style.color = color;
-                  target.innerHTML = '';
-                  try {
-                    katex.render(tex, target, {
-                      displayMode: displayMode,
-                      throwOnError: true,
-                      strict: false
-                    });
-                  } catch (e) {
-                    return { ok: false, error: String(e) };
-                  }
-                  if (document.fonts) {
-                    if (document.fonts.load) {
-                      await Promise.all([
-                        document.fonts.load('400 ' + fontSize + 'px KaTeX_Main'),
-                        document.fonts.load('italic 400 ' + fontSize + 'px KaTeX_Math')
-                      ]).catch(() => {});
-                    }
-                    if (document.fonts.ready) {
-                      await document.fonts.ready;
-                    }
-                  }
-                  void stage.offsetHeight;
-                  await new Promise(r => setTimeout(r, displayMode ? 32 : 16));
-                  const sr = stage.getBoundingClientRect();
-                  const pr = probe.getBoundingClientRect();
-                  let minLeft = sr.left, minTop = sr.top, maxRight = sr.right, maxBottom = sr.bottom;
-                  const katexHtml = target.querySelector('.katex-html');
-                  if (katexHtml) {
-                    for (const el of katexHtml.querySelectorAll('span')) {
-                      const r = el.getBoundingClientRect();
-                      if (r.width > 0 && r.height > 0) {
-                        if (r.left < minLeft) minLeft = r.left;
-                        if (r.top < minTop) minTop = r.top;
-                        if (r.right > maxRight) maxRight = r.right;
-                        if (r.bottom > maxBottom) maxBottom = r.bottom;
-                      }
-                    }
-                  }
-                  const x = Math.max(0, Math.floor(minLeft));
-                  const y = Math.max(0, Math.floor(minTop));
-                  const w = Math.ceil(maxRight - x) + 2;
-                  const h = Math.ceil(maxBottom - y);
-                  const depth = displayMode ? 0 : Math.max(0, (y + h) - pr.bottom);
-                  return { ok: true, x: x, y: y, width: w, height: h, depth: depth };
-                };
-              </script>
-            </body>
-            </html>
-            """
-            view.loadHTMLString(html, baseURL: Bundle.main.resourceURL)
+            view.load(URLRequest(url: WebRenderSecurity.katexPageURL))
         }
         if !pageReady {
             await withCheckedContinuation { continuation in
@@ -438,11 +486,64 @@ final class MathSnapshotStore: NSObject, WKNavigationDelegate {
     private func resetWebView() {
         webView?.removeFromSuperview()
         webView = nil
+        didAllowInitialLoad = false
         pageReady = false
         let waiting = readyContinuations
         readyContinuations.removeAll()
         waiting.forEach { $0.resume() }
     }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+    ) {
+        MainActor.assumeIsolated {
+            let isMainFrame = navigationAction.targetFrame?.isMainFrame == true
+            let isInitialOther = navigationAction.navigationType == .other
+            if !self.didAllowInitialLoad,
+               isMainFrame,
+               isInitialOther,
+               navigationAction.request.url == WebRenderSecurity.katexPageURL {
+                self.didAllowInitialLoad = true
+                decisionHandler(.allow)
+            } else {
+                decisionHandler(.cancel)
+            }
+        }
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        nil
+    }
+
+#if DEBUG
+    func verifyFontsLoaded() async -> [String] {
+        guard let webView = await ensureLoadedWebView() else { return [] }
+        if webView.superview == nil { attachOffscreen(webView) }
+        let js = """
+        if (!document.fonts) return [];
+        await Promise.all([
+          document.fonts.load('400 16px KaTeX_Main'),
+          document.fonts.load('italic 400 16px KaTeX_Math')
+        ]).catch(() => {});
+        await document.fonts.ready;
+        const families = [];
+        for (const f of document.fonts) {
+          if (f.status === 'loaded' && !families.includes(f.family)) {
+            families.push(f.family);
+          }
+        }
+        return families;
+        """
+        return (try? await webView.callAsyncJavaScript(js, arguments: [:], in: nil, contentWorld: .page) as? [String]) ?? []
+    }
+#endif
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { @MainActor in
@@ -465,78 +566,95 @@ final class MathSnapshotStore: NSObject, WKNavigationDelegate {
         Task { @MainActor in self.resetWebView() }
     }
 
-    private func render(_ key: MathRenderKey) async -> MathSnapshot? {
-        guard let webView = await ensureLoadedWebView() else { return nil }
+    private struct BatchRect {
+        var x: Double
+        var y: Double
+        var width: Double
+        var height: Double
+        var depth: Double
+    }
+
+    /// Renders up to `maxBatchSize` formulas with one layout pass and one snapshot, then crops each one.
+    /// Returns one entry per key (nil = KaTeX error or snapshot failure).
+    private func renderBatch(_ keys: [MathRenderKey]) async -> [MathSnapshot?] {
+        var results = [MathSnapshot?](repeating: nil, count: keys.count)
+        guard let webView = await ensureLoadedWebView() else { return results }
         if webView.superview == nil { attachOffscreen(webView) }
 
-        let colorHex: String = if key.isMuted {
-            key.isDark ? "#9CA3AF" : "#5E6573"
-        } else {
-            key.isDark ? "#F9FAFB" : "#0F1115"
+        let items: [[String: Any]] = keys.map { key in
+            let color: String = if key.isMuted {
+                key.isDark ? "#9CA3AF" : "#5E6573"
+            } else {
+                key.isDark ? "#F9FAFB" : "#0F1115"
+            }
+            return ["tex": key.latex, "displayMode": key.displayMode, "fontSize": Double(key.fontSize), "color": color]
         }
-        let js = "return await window.__renderMath(tex, displayMode, fontSize, color);"
-        let args: [String: Any] = [
-            "tex": key.latex,
-            "displayMode": key.displayMode,
-            "fontSize": Double(key.fontSize),
-            "color": colorHex,
-        ]
-        guard let raw = try? await webView.callAsyncJavaScript(js, arguments: args, in: nil, contentWorld: .page) as? [String: Any],
-              let ok = raw["ok"] as? Bool, ok,
-              let width = raw["width"] as? Double,
-              let height = raw["height"] as? Double,
-              width > 0, height > 0 else {
-            return nil
-        }
-
-        let x = max(0, (raw["x"] as? Double) ?? 0)
-        let y = max(0, (raw["y"] as? Double) ?? 0)
-        let depth = (raw["depth"] as? Double) ?? 0
-        let cappedWidth = min(width, 2000)
-        let cappedHeight = min(height, 1200)
-        let requiredW = max(1200, x + cappedWidth + 16)
-        let requiredH = max(600, y + cappedHeight + 16)
-        if webView.frame.width < requiredW || webView.frame.height < requiredH {
-            webView.frame = CGRect(x: -4000, y: -4000, width: requiredW, height: requiredH)
+        // Rows are stacked vertically, so the web view must be tall enough before layout is measured.
+        let estimatedHeight = keys.reduce(0.0) { $0 + Double($1.fontSize) * ($1.displayMode ? 6 : 3) + 12 } + 40
+        let layoutHeight = min(max(600, estimatedHeight), Self.maxBatchHeight + 200)
+        if webView.frame.height < layoutHeight {
+            webView.frame = CGRect(x: -4000, y: -4000, width: max(webView.frame.width, 1200), height: layoutHeight)
             webView.layoutIfNeeded()
         }
-        try? await Task.sleep(for: .milliseconds(key.displayMode ? 35 : 16))
-        webView.scrollView.contentInsetAdjustmentBehavior = .never
+
+        guard let raw = try? await webView.callAsyncJavaScript(
+            "return await window.__renderBatch(items);", arguments: ["items": items], in: nil, contentWorld: .page
+        ) as? [[String: Any]], raw.count == keys.count else {
+            return results
+        }
+        let rects: [BatchRect?] = raw.map { entry in
+            guard (entry["ok"] as? Bool) == true,
+                  let width = entry["width"] as? Double, let height = entry["height"] as? Double,
+                  width > 0, height > 0 else { return nil }
+            return BatchRect(x: max(0, (entry["x"] as? Double) ?? 0), y: max(0, (entry["y"] as? Double) ?? 0),
+                             width: min(width, 2000), height: min(height, 1200),
+                             depth: (entry["depth"] as? Double) ?? 0)
+        }
+        let valid = rects.compactMap { $0 }
+        guard !valid.isEmpty else { return results }
+
+        let unionWidth = valid.map { $0.x + $0.width }.max() ?? 0
+        let unionHeight = valid.map { $0.y + $0.height }.max() ?? 0
+        let requiredW = max(1200, unionWidth + 16)
+        let requiredH = max(600, unionHeight + 16)
+        if webView.frame.width < requiredW || webView.frame.height < requiredH {
+            webView.frame = CGRect(x: -4000, y: -4000, width: max(webView.frame.width, requiredW),
+                                   height: max(webView.frame.height, requiredH))
+            webView.layoutIfNeeded()
+        }
         webView.scrollView.contentOffset = .zero
-        let inset = webView.scrollView.adjustedContentInset
 
         let config = WKSnapshotConfiguration()
-        config.rect = CGRect(
-            x: x + Double(inset.left),
-            y: y + Double(inset.top),
-            width: cappedWidth,
-            height: cappedHeight
-        )
-        config.snapshotWidth = NSNumber(value: cappedWidth)
+        config.rect = CGRect(x: 0, y: 0, width: unionWidth, height: unionHeight)
+        config.snapshotWidth = NSNumber(value: unionWidth)
         config.afterScreenUpdates = true
+        let snapshot = try? await webView.takeSnapshot(configuration: config)
+        _ = try? await webView.evaluateJavaScript("window.__clearBatch();")
+        guard let sheet = snapshot?.cgImage else { return results }
+        let scale = max(1, CGFloat(sheet.width) / CGFloat(unionWidth))
 
-        guard let rawImage = try? await webView.takeSnapshot(configuration: config) else { return nil }
-        _ = try? await webView.evaluateJavaScript("document.getElementById('target').innerHTML = '';")
-        let image: UIImage
-        let finalWidth: CGFloat
-        if let cgImage = rawImage.cgImage {
-            let actualScale = max(1, CGFloat(cgImage.width) / CGFloat(cappedWidth))
-            if !key.displayMode, let (trimmedCG, trimmedWidth) = Self.trimHorizontalTransparentPadding(from: cgImage, scale: actualScale) {
-                image = UIImage(cgImage: trimmedCG, scale: actualScale, orientation: .up)
+        for (index, rect) in rects.enumerated() {
+            guard let rect else { continue }
+            let key = keys[index]
+            let pixelRect = CGRect(x: rect.x * scale, y: rect.y * scale,
+                                   width: rect.width * scale, height: rect.height * scale).integral
+            guard let cropped = sheet.cropping(to: pixelRect) else { continue }
+            let image: UIImage
+            let finalWidth: CGFloat
+            if !key.displayMode, let (trimmed, trimmedWidth) = Self.trimHorizontalTransparentPadding(from: cropped, scale: scale) {
+                image = UIImage(cgImage: trimmed, scale: scale, orientation: .up)
                 finalWidth = trimmedWidth
             } else {
-                image = UIImage(cgImage: cgImage, scale: actualScale, orientation: .up)
-                finalWidth = CGFloat(cappedWidth)
+                image = UIImage(cgImage: cropped, scale: scale, orientation: .up)
+                finalWidth = CGFloat(rect.width)
             }
-        } else {
-            image = rawImage
-            finalWidth = CGFloat(cappedWidth)
+            results[index] = MathSnapshot(
+                image: image,
+                size: CGSize(width: finalWidth, height: rect.height),
+                baselineOffset: key.displayMode ? 0 : -CGFloat(rect.depth)
+            )
         }
-        return MathSnapshot(
-            image: image,
-            size: CGSize(width: finalWidth, height: cappedHeight),
-            baselineOffset: key.displayMode ? 0 : -CGFloat(depth)
-        )
+        return results
     }
 
     private static func trimHorizontalTransparentPadding(from cgImage: CGImage, scale: CGFloat) -> (CGImage, CGFloat)? {

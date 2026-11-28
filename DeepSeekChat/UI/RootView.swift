@@ -51,6 +51,12 @@ struct RootView: View {
                         .background(Color.chatBackground.ignoresSafeArea())
                 }
                 .navigationSplitViewStyle(.automatic)
+                .onChange(of: router.drawerOpen, initial: true) { _, open in
+                    // iPad has no drawer; a drawer-open request (e.g. `-previewOpenDrawer`) shows the sidebar column.
+                    guard open else { return }
+                    router.drawerOpen = false
+                    columnVisibility = .all
+                }
                 .onChange(of: columnVisibility) { _, visibility in
                     let isDetailOnly = (visibility == .detailOnly)
                     if router.sidebarCollapsed != isDetailOnly {
@@ -61,9 +67,10 @@ struct RootView: View {
                     }
                 }
             } else {
+                // iPhone: chat-app style push drawer (matches ChatGPT / DeepSeek habits).
                 PushDrawerContainer(isOpen: $router.drawerOpen, disableGestures: hasModalSheet) {
                     SidebarView(isSplitSidebar: false) {
-                        withAnimation(DSMotion.spring) { router.drawerOpen = false }
+                        withAnimation(reduceMotion ? nil : DSMotion.spring) { router.drawerOpen = false }
                     }
                 } content: {
                     NavigationStack { ChatScreen(showsDrawerButton: true) }
@@ -134,6 +141,11 @@ struct RootView: View {
                     }
             }
         }
+        .task {
+            // Start KaTeX's offscreen web view after launch settles so the first formula doesn't pay ~2 s.
+            try? await Task.sleep(for: .seconds(2))
+            MathSnapshotStore.shared.prewarm()
+        }
         .onAppear {
             configureWindowCallbacks()
             restoreWindowDraftStateIfNeeded()
@@ -178,9 +190,9 @@ struct RootView: View {
                         store.ensureLoaded(storedSessionId)
                         store.setLastActiveFallback(storedSessionId)
                     } else if container.windows.claimInitialFallbackSession() {
-                        windowSession.activeSessionId = store.activeId
-                        store.retainWindowSession(store.activeId)
-                        if let activeId = store.activeId {
+                        windowSession.activeSessionId = store.lastActiveSessionId
+                        store.retainWindowSession(store.lastActiveSessionId)
+                        if let activeId = store.lastActiveSessionId {
                             store.ensureLoaded(activeId)
                         }
                     } else {
@@ -213,7 +225,7 @@ struct RootView: View {
             if let newId {
                 storedSessionId = newId
                 store.ensureLoaded(newId)
-                BackgroundGenerationManager.shared.clearDeliveredNotifications(for: newId)
+                container.notifications.clearDeliveredNotifications(for: newId)
             } else {
                 storedSessionId = ""
             }
@@ -253,17 +265,22 @@ struct RootView: View {
             container.windows.setSceneActive(windowSession, active: phase == .active)
             if phase == .active {
                 if let currentId = windowSession.activeSessionId {
-                    BackgroundGenerationManager.shared.clearDeliveredNotifications(for: currentId)
+                    container.notifications.clearDeliveredNotifications(for: currentId)
                 }
                 presentOnboardingIfNeeded()
                 if container.windows.isPreferred(windowSession) {
-                    BackgroundGenerationManager.shared.handleForegroundReturn(for: windowSession)
+                    let notifications = container.notifications
+                    Task { [weak windowSession] in
+                        if await notifications.shouldShowPrimerOnForegroundReturn() {
+                            windowSession?.router.showNotificationPrimer = true
+                        }
+                    }
                     importPendingShareHandoffsIfNeeded()
                 }
                 return
             }
             if phase == .background {
-                BackgroundGenerationManager.shared.noteBackgroundedDuringGeneration()
+                container.notifications.noteBackgroundedDuringGeneration()
             }
             var bgTask: UIBackgroundTaskIdentifier = .invalid
             bgTask = UIApplication.shared.beginBackgroundTask(withName: "DeepSeekChat.FlushState") {

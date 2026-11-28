@@ -1,8 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Native session history sidebar (`NavigationSplitView` column on regular width,
-/// Notes-density compact drawer inside `PushDrawerContainer` on compact width).
+/// Chat list: `NavigationSplitView` sidebar on regular width, push drawer (`PushDrawerContainer`) on compact width.
 struct SidebarView: View {
     private struct ShareableConversation: Identifiable {
         let id = UUID()
@@ -14,8 +13,11 @@ struct SidebarView: View {
     @Environment(\.appContainer) private var container
     @Environment(\.windowSession) private var windowSession
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var query = ""
     @State private var isSearchPresented = false
+    @FocusState private var searchFieldFocused: Bool
+    @ScaledMetric(relativeTo: .body) private var scaledControlSize: CGFloat = 40
     @State private var shareItem: ShareableConversation?
     var onSelect: () -> Void = {}
 
@@ -23,6 +25,9 @@ struct SidebarView: View {
     private var router: AppRouter { windowSession.router }
     private var settings: AppSettings { container.settings }
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// Search field height and new-chat circle: 40 pt at default size, capped so AX sizes keep the row.
+    private var drawerControlSize: CGFloat { min(max(scaledControlSize, 40), 60) }
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -55,11 +60,28 @@ struct SidebarView: View {
     var body: some View {
         Group {
             if isSplitSidebar {
-                sidebarContent
+                splitContent
             } else {
-                NavigationStack {
-                    sidebarContent
-                        .background(Color.sidebarBackground.ignoresSafeArea())
+                drawerContent
+            }
+        }
+        .task {
+            if let initial = router.initialSidebarSearchQuery {
+                router.initialSidebarSearchQuery = nil
+                query = initial
+                store.updateSearchQuery(initial, debounce: .zero)
+            }
+        }
+        .onChange(of: query) { _, newValue in
+            store.updateSearchQuery(newValue)
+        }
+        .onChange(of: router.sidebarSearchFocusRequest) { _, _ in
+            Task { @MainActor in
+                await Task.yield()
+                if isSplitSidebar {
+                    isSearchPresented = true
+                } else {
+                    searchFieldFocused = true
                 }
             }
         }
@@ -82,45 +104,82 @@ struct SidebarView: View {
         windowSession.activeSessionId = sessionId
     }
 
-    private var sidebarContent: some View {
+    /// iPad split sidebar: system large title and sidebar search field. New chat lives only in the
+    /// detail toolbar, which stays visible whether or not the sidebar is shown.
+    private var splitContent: some View {
         VStack(spacing: 0) {
             list
             accountFooter
         }
-            .navigationTitle(tr("appTitle"))
-            .navigationBarTitleDisplayMode(isSplitSidebar ? .large : .inline)
-            .searchable(
-                text: $query,
-                isPresented: $isSearchPresented,
-                placement: isSplitSidebar ? .sidebar : .navigationBarDrawer(displayMode: .always),
-                prompt: tr("searchSessions")
-            )
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    newChatToolbarButton
-                }
-            }
-            .task {
-                if let initial = router.initialSidebarSearchQuery {
-                    router.initialSidebarSearchQuery = nil
-                    query = initial
-                    store.updateSearchQuery(initial, debounce: .zero)
-                }
-            }
-            .onChange(of: query) { _, newValue in
-                store.updateSearchQuery(newValue)
-            }
-            .onChange(of: router.sidebarSearchFocusRequest) { _, _ in
-                Task { @MainActor in
-                    await Task.yield()
-                    isSearchPresented = true
-                }
-            }
+        .navigationTitle(tr("appTitle"))
+        .navigationBarTitleDisplayMode(.large)
+        .searchable(text: $query, isPresented: $isSearchPresented, placement: .sidebar, prompt: tr("searchSessions"))
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
     }
 
-    private var newChatToolbarButton: some View {
+    /// iPhone drawer: no title bar; search field and new-chat button share the top row.
+    private var drawerContent: some View {
+        VStack(spacing: 0) {
+            drawerHeader
+            list
+            accountFooter
+        }
+        .background(Color.sidebarBackground.ignoresSafeArea())
+    }
+
+    private var drawerHeader: some View {
+        HStack(spacing: DSSpacing.sm) {
+            HStack(spacing: DSSpacing.sm) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(Color.secondaryText)
+                    .accessibilityHidden(true)
+                TextField(tr("searchSessions"), text: $query)
+                    .focused($searchFieldFocused)
+                    .submitLabel(.search)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("sidebar.searchField")
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Color.tertiaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tr("clearSearch"))
+                }
+            }
+            .font(DSFont.body)
+            .padding(.horizontal, DSSpacing.md)
+            .frame(minHeight: drawerControlSize)
+            .background(Color.subtleFill, in: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
+
+            if searchFieldFocused {
+                Button(tr("cancel")) {
+                    query = ""
+                    searchFieldFocused = false
+                }
+                .font(DSFont.body)
+                .foregroundStyle(Color.brandText)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            } else {
+                newChatButton
+                    .font(.body)
+                    .frame(width: drawerControlSize, height: drawerControlSize)
+                    .floatingGlass(in: Circle(), interactive: true)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: searchFieldFocused)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(.horizontal, DSSpacing.lg)
+        .padding(.top, DSSpacing.sm)
+        .padding(.bottom, DSSpacing.xs)
+    }
+
+    private var newChatButton: some View {
         Button {
             container.windows.markFocused(windowSession)
             container.readAloud.stop()
@@ -130,6 +189,8 @@ struct SidebarView: View {
         } label: {
             Image(systemName: "square.and.pencil")
                 .foregroundStyle(store.importingHistory ? Color.tertiaryText : Color.primaryText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
         }
         .disabled(store.importingHistory)
         .accessibilityLabel(tr("newChat"))
@@ -144,12 +205,12 @@ struct SidebarView: View {
             HStack(spacing: DSSpacing.md) {
                 ZStack(alignment: .topTrailing) {
                     Circle()
-                        .fill(Color.brand.opacity(0.14))
-                        .frame(width: 34, height: 34)
+                        .fill(Color.subtleFill)
+                        .frame(width: 32, height: 32)
                         .overlay {
-                            Image(systemName: "person.crop.circle")
-                                .font(.system(size: 17, weight: .medium))
-                                .foregroundStyle(Color.brandText)
+                            Image(systemName: "key")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(Color.secondaryText)
                         }
                     if !settings.hasAPIKey {
                         Circle()
@@ -162,7 +223,7 @@ struct SidebarView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(settings.activeProfile.name)
-                        .font(DSFont.rowTitle.weight(.medium))
+                        .font(DSFont.rowTitle)
                         .foregroundStyle(Color.primaryText)
                         .lineLimit(1)
                     Text(balanceSubtitle)
@@ -174,25 +235,21 @@ struct SidebarView: View {
                 Spacer(minLength: 0)
 
                 Image(systemName: "gearshape")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.body)
                     .foregroundStyle(Color.secondaryText)
             }
             .padding(.horizontal, DSSpacing.lg)
             .padding(.vertical, DSSpacing.sm + 2)
-            .frame(minHeight: 54)
+            .frame(minHeight: 56)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
-        .background {
-            if !isSplitSidebar {
-                Color.sidebarBackground
-                    .ignoresSafeArea(edges: .bottom)
-            }
-        }
+        .background(Color.sidebarBackground)
         .overlay(alignment: .top) {
-            Divider().overlay(Color.hairline.opacity(isSplitSidebar ? 0.5 : 0.7))
+            Rectangle().fill(Color.hairline).frame(height: 0.5)
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityLabel(tr("settings"))
         .accessibilityValue("\(settings.activeProfile.name), \(balanceSubtitle)")
         .accessibilityIdentifier("sidebar.settingsButton")
@@ -263,33 +320,59 @@ struct SidebarView: View {
                             ProgressView().controlSize(.mini)
                         }
                     }
-                    .font(DSFont.caption.weight(.medium))
+                    .font(DSFont.meta)
                     .foregroundStyle(Color.secondaryText)
                     .textCase(nil)
+                    .padding(.leading, isSplitSidebar ? 0 : DSSpacing.sm)
                 }
             }
             .modifier(SidebarListChromeModifier(isSplitSidebar: isSplitSidebar))
         } else {
+            let groups = SessionGroups.group(filtered)
             List(selection: sessionSelection) {
-                ForEach(SessionGroups.group(filtered)) { group in
-                    Section {
-                        ForEach(group.sessions) { session in
-                            compactRowStyled(
-                                sessionRow(session),
-                                isSelected: windowSession.activeSessionId == session.id
-                            )
-                            .tag(session.id)
+                ForEach(groups) { group in
+                    if isSplitSidebar {
+                        Section {
+                            sessionRows(group.sessions)
+                        } header: {
+                            Text(group.label)
+                                .font(DSFont.meta)
+                                .foregroundStyle(Color.secondaryText)
+                                .textCase(nil)
                         }
-                    } header: {
-                        Text(group.label)
-                            .font(DSFont.caption.weight(.medium))
-                            .foregroundStyle(Color.secondaryText)
-                            .textCase(nil)
+                    } else {
+                        drawerSectionHeader(group.label, isFirst: group.id == groups.first?.id)
+                        sessionRows(group.sessions)
                     }
                 }
             }
             .modifier(SidebarListChromeModifier(isSplitSidebar: isSplitSidebar))
         }
+    }
+
+    private func sessionRows(_ sessions: [SessionSummary]) -> some View {
+        ForEach(sessions) { session in
+            compactRowStyled(
+                sessionRow(session),
+                isSelected: windowSession.activeSessionId == session.id
+            )
+            .tag(session.id)
+        }
+    }
+
+    /// Drawer group label drawn as a plain row so its spacing and inset match the rows (footnote, secondary).
+    private func drawerSectionHeader(_ label: String, isFirst: Bool) -> some View {
+        Text(label)
+            .font(DSFont.meta)
+            .foregroundStyle(Color.secondaryText)
+            .padding(.top, isFirst ? DSSpacing.xxs : DSSpacing.lg)
+            .padding(.bottom, DSSpacing.xxs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .listRowInsets(EdgeInsets(top: 0, leading: DSSpacing.xl, bottom: 0, trailing: DSSpacing.xl))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .selectionDisabled()
+            .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder
@@ -298,40 +381,30 @@ struct SidebarView: View {
             row
         } else {
             row
-                .listRowInsets(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14))
-                .listRowSeparatorTint(Color.hairline.opacity(0.65))
+                .listRowInsets(EdgeInsets(top: 0, leading: DSSpacing.xl, bottom: 0, trailing: DSSpacing.xl))
+                .listRowSeparator(.hidden)
                 .listRowBackground(
-                    RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous)
+                    RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
                         .fill(isSelected ? Color.sidebarActive : Color.clear)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
+                        .padding(.horizontal, DSSpacing.md)
                 )
         }
     }
 
+    /// One line per chat: title plus a spinner while it is generating. Snippets appear only in search results.
     private func sessionRow(_ session: SessionSummary) -> some View {
-        let previewText = resolvedPreview(for: session)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: DSSpacing.xs) {
-                Text(session.title.isEmpty ? tr("untitledChat") : session.title)
-                    .font(DSFont.rowTitle.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-                if store.isStreaming(session.id) {
-                    ProgressView().controlSize(.mini)
-                }
-            }
-            if !previewText.isEmpty {
-                Text(previewText)
-                    .font(DSFont.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+        HStack(spacing: DSSpacing.sm) {
+            Text(session.title.isEmpty ? tr("untitledChat") : session.title)
+                .font(DSFont.body)
+                .foregroundStyle(Color.primaryText)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1)
+                .truncationMode(.tail)
+            Spacer(minLength: 0)
+            if store.isStreaming(session.id) {
+                ProgressView().controlSize(.mini)
             }
         }
-        .padding(.vertical, isSplitSidebar ? 2 : 1)
+        .frame(minHeight: isSplitSidebar ? nil : 44)
         .contentShape(Rectangle())
         .simultaneousGesture(
             TapGesture().onEnded {
@@ -366,8 +439,8 @@ struct SidebarView: View {
             HStack(spacing: DSSpacing.sm) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(session.title.isEmpty ? tr("untitledChat") : session.title)
-                        .font(DSFont.rowTitle.weight(.medium))
-                        .foregroundStyle(.primary)
+                        .font(DSFont.body)
+                        .foregroundStyle(Color.primaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if let snippet {
@@ -379,7 +452,7 @@ struct SidebarView: View {
                 }
                 Spacer(minLength: 0)
                 if session.pinned {
-                    Image(systemName: "pin.fill")
+                    Image(systemName: "pin")
                         .imageScale(.small)
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
@@ -388,7 +461,11 @@ struct SidebarView: View {
                     ProgressView().controlSize(.mini)
                 }
             }
+            .padding(.vertical, DSSpacing.sm)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .modifier(SessionDragModifier(session: session, isPad: isPad, disabled: store.importingHistory))
         .contextMenu {
             sessionMenuItems(for: session)
@@ -552,7 +629,6 @@ private struct SidebarListChromeModifier: ViewModifier {
         } else {
             content
                 .listStyle(.plain)
-                .listSectionSpacing(4)
                 .scrollDismissesKeyboard(.interactively)
                 .scrollContentBackground(.hidden)
         }

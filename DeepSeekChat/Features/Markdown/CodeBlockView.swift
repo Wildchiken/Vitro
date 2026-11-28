@@ -62,9 +62,9 @@ struct CodeBlockView: View {
             }
         }
         .background(Color.codeBlockBackground)
-        .clipShape(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
+            RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
                 .stroke(Color.hairline, lineWidth: 0.5)
         )
         .sheet(isPresented: $showFullScreenDiagram) {
@@ -132,7 +132,7 @@ struct CodeBlockView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(Color.codeBlockHeader)
+        .background(Color.codeBlockBackground)
     }
 
     private func headerIconButton(

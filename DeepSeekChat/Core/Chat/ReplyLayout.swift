@@ -433,6 +433,17 @@ enum FaviconPolicy {
         if scheme == "https" { return true }
         return allowHTTP && scheme == "http"
     }
+
+    static func makeSessionConfiguration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 4
+        config.timeoutIntervalForResource = 6
+        return config
+    }
 }
 
 /// Blocks cross-host HTTP redirects and HTTPS -> HTTP downgrades when fetching favicons.

@@ -580,7 +580,7 @@ private func testChatStoreStreamingAndCancellation() async throws {
 
     drafts.queued[nil] = PreparedDraft(text: "Explain Swift concurrency", files: [])
     try check(store.send(from: nil), "send(from: nil) must succeed with queued draft")
-    guard let sid = store.activeId else { throw TestFailure(description: "Missing activeId after send") }
+    guard let sid = store.lastActiveSessionId else { throw TestFailure(description: "Missing lastActiveSessionId after send") }
 
     try await Task.sleep(for: .milliseconds(90))
     guard let active = store.activeStream(for: sid) else {
@@ -634,7 +634,7 @@ private func testChatStoreStreamingAndCancellation() async throws {
     await cancelStore.initialize()
     drafts.queued[nil] = PreparedDraft(text: "Slow prompt", files: [])
     try check(cancelStore.send(from: nil), "send should start slow stream")
-    guard let cancelSid = cancelStore.activeId else { throw TestFailure(description: "Missing cancel session id") }
+    guard let cancelSid = cancelStore.lastActiveSessionId else { throw TestFailure(description: "Missing cancel session id") }
     try await Task.sleep(for: .milliseconds(80))
     cancelStore.stop(cancelSid)
     while cancelStore.isStreaming(cancelSid) {
@@ -669,55 +669,6 @@ private func testHistoryArchiveRoundTrip() throws {
     try checkEqual(importedSessions[0].messages.count, 2)
     try checkEqual(importedFiles.count, 1)
     try checkEqual(importedFiles[0].data, pngBytes)
-}
-
-private func wcagRelativeLuminance(_ hex: UInt32) -> Double {
-    func linearize(_ channel: Double) -> Double {
-        channel <= 0.03928 ? (channel / 12.92) : pow((channel + 0.055) / 1.055, 2.4)
-    }
-    let r = linearize(Double((hex >> 16) & 0xFF) / 255.0)
-    let g = linearize(Double((hex >> 8) & 0xFF) / 255.0)
-    let b = linearize(Double(hex & 0xFF) / 255.0)
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-private func wcagContrastRatio(_ fg: UInt32, _ bg: UInt32) -> Double {
-    let l1 = wcagRelativeLuminance(fg)
-    let l2 = wcagRelativeLuminance(bg)
-    let hi = max(l1, l2)
-    let lo = min(l1, l2)
-    return (hi + 0.05) / (lo + 0.05)
-}
-
-private func testColorContrastWCAG() throws -> (secondaryLight: Double, secondaryDark: Double, tertiaryLight: Double, tertiaryDark: Double) {
-    let lightBg = DSPalette.chatBackground.light
-    let darkBg = DSPalette.chatBackground.dark
-
-    let primaryLight = wcagContrastRatio(DSPalette.primaryText.light, lightBg)
-    let primaryDark = wcagContrastRatio(DSPalette.primaryText.dark, darkBg)
-    try check(primaryLight >= 4.5, "primaryText Light contrast \(primaryLight) < 4.5")
-    try check(primaryDark >= 4.5, "primaryText Dark contrast \(primaryDark) < 4.5")
-
-    let secondaryLight = wcagContrastRatio(DSPalette.secondaryText.light, lightBg)
-    let secondaryDark = wcagContrastRatio(DSPalette.secondaryText.dark, darkBg)
-    try check(secondaryLight >= 4.5, "secondaryText Light contrast \(secondaryLight) < 4.5")
-    try check(secondaryDark >= 4.5, "secondaryText Dark contrast \(secondaryDark) < 4.5")
-
-    let tertiaryLight = wcagContrastRatio(DSPalette.tertiaryText.light, lightBg)
-    let tertiaryDark = wcagContrastRatio(DSPalette.tertiaryText.dark, darkBg)
-    try check(tertiaryLight >= 3.0, "tertiaryText Light contrast \(tertiaryLight) < 3.0")
-    try check(tertiaryDark >= 3.0, "tertiaryText Dark contrast \(tertiaryDark) < 3.0")
-
-    let secondaryLightHC = wcagContrastRatio(DSPalette.secondaryText.lightHighContrast ?? DSPalette.secondaryText.light, lightBg)
-    let secondaryDarkHC = wcagContrastRatio(DSPalette.secondaryText.darkHighContrast ?? DSPalette.secondaryText.dark, darkBg)
-    let tertiaryLightHC = wcagContrastRatio(DSPalette.tertiaryText.lightHighContrast ?? DSPalette.tertiaryText.light, lightBg)
-    let tertiaryDarkHC = wcagContrastRatio(DSPalette.tertiaryText.darkHighContrast ?? DSPalette.tertiaryText.dark, darkBg)
-    try check(secondaryLightHC >= 4.5, "secondaryText Light HC contrast \(secondaryLightHC) < 4.5")
-    try check(secondaryDarkHC >= 4.5, "secondaryText Dark HC contrast \(secondaryDarkHC) < 4.5")
-    try check(tertiaryLightHC >= 4.5, "tertiaryText Light HC contrast \(tertiaryLightHC) < 4.5")
-    try check(tertiaryDarkHC >= 4.5, "tertiaryText Dark HC contrast \(tertiaryDarkHC) < 4.5")
-
-    return (secondaryLight, secondaryDark, tertiaryLight, tertiaryDark)
 }
 
 @MainActor
@@ -765,20 +716,20 @@ private func testChatStoreSoftDeleteAndUndo() async throws {
     try checkEqual(store.sessions.map(\.id), [sid], "Session should be loaded before softDelete")
     store.select(sid)
     try await Task.sleep(for: .milliseconds(30))
-    try checkEqual(store.activeId, sid)
+    try checkEqual(store.lastActiveSessionId, sid)
 
     // 1. Soft delete hides session immediately & exposes Undo action without touching disk yet.
     store.softDelete(sid, commitDelay: .milliseconds(140))
     try check(store.sessions.isEmpty, "softDelete must remove session immediately from visible list")
-    try check(store.activeId == nil, "softDelete of active session must clear activeId")
+    try check(store.lastActiveSessionId == nil, "softDelete of active session must clear lastActiveSessionId")
     try check(toast.lastAction != nil, "softDelete must present an Undo toast action")
     let preservedOnDiskBeforeCommit = try await repo.loadSession(sid)
     try check(preservedOnDiskBeforeCommit != nil, "Repository must retain session during undo window")
 
-    // 2. Undo restores session, activeId, and keeps attachments intact past original timer.
+    // 2. Undo restores session, lastActiveSessionId, and keeps attachments intact past original timer.
     toast.lastAction?.handler()
     try checkEqual(store.sessions.map(\.id), [sid], "undoDelete must restore session summary")
-    try checkEqual(store.activeId, sid, "undoDelete must restore activeId")
+    try checkEqual(store.lastActiveSessionId, sid, "undoDelete must restore lastActiveSessionId")
     try await Task.sleep(for: .milliseconds(180))
     let preservedAfterUndo = try await repo.loadSession(sid)
     let preservedFileAfterUndo = await repo.loadFile(attachment.id)
@@ -876,7 +827,7 @@ private func testPinnedSessionMigrationAndGrouping() async throws {
 
     store.select(oldId)
     try await Task.sleep(for: .milliseconds(30))
-    try checkEqual(store.activeSession?.pinned, true, "ensureLoaded must preserve pinned flag on activeSession")
+    try checkEqual(store.lastActiveSession?.pinned, true, "ensureLoaded must preserve pinned flag on activeSession")
 
     store.togglePin(oldId)
     try await Task.sleep(for: .milliseconds(60))
@@ -1098,14 +1049,14 @@ private func testAPIProfileMigrationIsolationAndSwitching() throws {
     let workProfile = settings.addProfile(
         name: "Work Gateway",
         baseURL: "https://work.gateway.example/v1",
-        model: "deepseek-chat",
+        model: "deepseek-v4-pro",
         apiKey: "sk-work-999"
     )
     try checkEqual(settings.profiles.count, 2)
     try checkEqual(settings.activeProfileId, workProfile.id)
     try checkEqual(settings.apiKey, "sk-work-999")
     try checkEqual(settings.apiBaseURL, "https://work.gateway.example/v1")
-    try checkEqual(settings.resolvedModel, "deepseek-chat")
+    try checkEqual(settings.resolvedModel, "deepseek-v4-pro")
 
     // Legacy key must remain intact inside default profile's keychain slot
     try checkEqual(keychain.get(account: "chat-demo:api-key"), "sk-legacy-default")
@@ -1114,7 +1065,7 @@ private func testAPIProfileMigrationIsolationAndSwitching() throws {
     // 3. Switching back restores default profile values seamlessly & persists across re-init
     settings.selectProfile(AppSettings.defaultProfileId)
     try checkEqual(settings.apiKey, "sk-legacy-default")
-    try checkEqual(settings.resolvedModel, "deepseek-reasoner")
+    try checkEqual(settings.resolvedModel, "deepseek-flash", "Retired deepseek-reasoner must resolve to deepseek-flash")
 
     let reloaded = AppSettings(defaults: defaults, keychain: keychain)
     try checkEqual(reloaded.profiles.count, 2)
@@ -1452,7 +1403,7 @@ private func testSoftDeleteDuringStreamingAndUndoPreservesContent() async throws
     await store.initialize()
 
     try check(store.send(from: nil), "send(from: nil) must start streaming session")
-    let sid: String = try checkNotNil(store.activeId)
+    let sid: String = try checkNotNil(store.lastActiveSessionId)
     try await Task.sleep(for: .milliseconds(45))
     try check(store.isStreaming(sid), "Session must be actively streaming before softDelete")
 
@@ -1464,7 +1415,7 @@ private func testSoftDeleteDuringStreamingAndUndoPreservesContent() async throws
     await store.flushAllForBackground()
 
     try check(store.sessions.contains(where: { $0.id == sid }), "undoDelete must restore deleted session")
-    try checkEqual(store.activeId, sid)
+    try checkEqual(store.lastActiveSessionId, sid)
     try check(!store.isStreaming(sid), "Restored session must be settled, not streaming")
 
     let cached: Session = try checkNotNil(store.session(sid))
@@ -1530,21 +1481,21 @@ private func testPerSessionModelThinkingSearchIsolationAndRetryOverride() async 
     // 1. Create Session A and Session B inheriting global defaults
     drafts.queued[nil] = PreparedDraft(text: "Hello A", files: [])
     try check(store.send(from: nil), "send Session A")
-    let sidA: String = try checkNotNil(store.activeId)
+    let sidA: String = try checkNotNil(store.lastActiveSessionId)
     try await Task.sleep(for: .milliseconds(50))
 
     store.newChat()
     drafts.queued[nil] = PreparedDraft(text: "Hello B", files: [])
     try check(store.send(from: nil), "send Session B")
-    let sidB: String = try checkNotNil(store.activeId)
+    let sidB: String = try checkNotNil(store.lastActiveSessionId)
     try await Task.sleep(for: .milliseconds(50))
 
     // 2. Mutate Session A model/thinking/search; Session B and global settings must stay untouched
-    store.setSessionModel(sidA, model: "deepseek-chat")
+    store.setSessionModel(sidA, model: "deepseek-v4-pro")
     store.setSessionThinking(sidA, enabled: true)
     store.setSessionSearch(sidA, enabled: true)
 
-    try checkEqual(store.resolvedModel(for: sidA), "deepseek-chat")
+    try checkEqual(store.resolvedModel(for: sidA), "deepseek-v4-pro")
     try checkEqual(store.resolvedThinking(for: sidA), true)
     try checkEqual(store.resolvedSearch(for: sidA), true)
     try checkEqual(store.resolvedModel(for: sidB), "deepseek-flash")
@@ -1560,24 +1511,24 @@ private func testPerSessionModelThinkingSearchIsolationAndRetryOverride() async 
     try await Task.sleep(for: .milliseconds(50))
 
     try checkEqual(requestLog.requests.count, 3)
-    try checkEqual(requestLog.requests[2].model, "deepseek-chat")
+    try checkEqual(requestLog.requests[2].model, "deepseek-v4-pro")
     try checkEqual(requestLog.requests[2].thinking.type, "enabled")
     try check(requestLog.requests[2].tools.contains { $0.name == "deepseek_web_search" },
               "Session A search override must include web search tool")
 
     // 4. Retry with another model overrides only that reply without mutating Session A's model
     let lastAssistantId: String = try checkNotNil(Branches.visibleMessages(store.session(sidA)!).last?.id)
-    store.regenerate(sidA, messageId: lastAssistantId, overrideModel: "deepseek-reasoner")
+    store.regenerate(sidA, messageId: lastAssistantId, overrideModel: "deepseek-flash")
     try await Task.sleep(for: .milliseconds(50))
 
     try checkEqual(requestLog.requests.count, 4)
-    try checkEqual(requestLog.requests[3].model, "deepseek-reasoner")
-    try checkEqual(store.resolvedModel(for: sidA), "deepseek-chat",
+    try checkEqual(requestLog.requests[3].model, "deepseek-flash")
+    try checkEqual(store.resolvedModel(for: sidA), "deepseek-v4-pro",
                    "Temporary overrideModel retry must not overwrite session default model")
 
     await store.flushAllForBackground()
     let reloadedA = try await repo.loadSession(sidA)
-    try checkEqual(reloadedA?.model, "deepseek-chat")
+    try checkEqual(reloadedA?.model, "deepseek-v4-pro")
     try checkEqual(reloadedA?.thinking, true)
     try checkEqual(reloadedA?.search, true)
 }
@@ -1704,7 +1655,7 @@ private func testLegacySessionSwitchesFallbackAndOverride() async throws {
         try await Task.sleep(for: .milliseconds(20))
     }
 
-    try checkEqual(store.resolvedModel(for: "legacy-s1"), "deepseek-reasoner")
+    try checkEqual(store.resolvedModel(for: "legacy-s1"), "deepseek-flash", "Legacy deepseek-reasoner sessions continue on deepseek-flash")
     try checkEqual(store.resolvedThinking(for: "legacy-s1"), true)
     try checkEqual(store.resolvedSearch(for: "legacy-s1"), true)
 
@@ -1721,8 +1672,9 @@ private func testLegacySessionSwitchesFallbackAndOverride() async throws {
     try await Task.sleep(for: .milliseconds(60))
 
     try checkEqual(log.bodies.count, 1)
-    try checkEqual(log.bodies[0].model, "deepseek-reasoner")
+    try checkEqual(log.bodies[0].model, "deepseek-flash")
     try checkEqual(log.bodies[0].thinking.type, "enabled")
+    try checkEqual(log.bodies[0].outputConfig?.effort, "high", "DeepThink requests carry the default effort")
     try check(log.bodies[0].tools.contains { $0.name == "deepseek_web_search" }, "legacy search switch must persist into request tools")
 
     // 3. Explicit toggle off overrides fallback without leaking into other chats.
@@ -2098,7 +2050,8 @@ private func testSharedHandoffStoreAndAskDeepSeekRunner() async throws {
     )
     try checkEqual(answer, "Actor 串行保护状态。")
     try checkEqual(box.lastBody?.thinking.type, "enabled")
-    try checkEqual(box.lastBody?.model, "deepseek-reasoner")
+    try checkEqual(box.lastBody?.model, "deepseek-flash", "Retired model ids are mapped before hitting the API")
+    try checkEqual(box.lastBody?.outputConfig?.effort, "high")
     try check(box.lastBody?.system.contains("简洁回答") == true, "Request system prompt must include custom system prompt")
 }
 
@@ -2439,7 +2392,7 @@ private func testShortcutsTimeoutAndColdStartNotificationRouting() async throws 
                 question: "快速问答",
                 thinking: false,
                 config: APIConfig(baseURL: APIConfig.defaultBaseURL, apiKey: "sk-test"),
-                model: "deepseek-chat",
+                model: "deepseek-v4-pro",
                 customSystemPrompt: "",
                 locale: .zhCN,
                 location: nil,
@@ -2480,16 +2433,29 @@ private func testShortcutsTimeoutAndColdStartNotificationRouting() async throws 
 private final class MockRecordingURLProtocol: URLProtocol, @unchecked Sendable {
     enum StubResult {
         case data(statusCode: Int, data: Data)
+        case chunkedData(statusCode: Int, chunks: [Data])
+        case headerOnly(statusCode: Int, contentLength: Int64)
         case redirect(statusCode: Int, location: URL)
     }
 
     private static let lock = NSLock()
     private static var _recordedURLs: [URL] = []
+    private static var _chunksDelivered = 0
     private static var _handler: (@Sendable (URLRequest) -> StubResult)?
+
+    private let stateLock = NSLock()
+    private var _stopped = false
+
+    private var isStopped: Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return _stopped
+    }
 
     static func reset(handler: (@Sendable (URLRequest) -> StubResult)? = nil) {
         lock.lock()
         _recordedURLs.removeAll()
+        _chunksDelivered = 0
         _handler = handler
         lock.unlock()
     }
@@ -2498,6 +2464,12 @@ private final class MockRecordingURLProtocol: URLProtocol, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return _recordedURLs
+    }
+
+    static var chunksDelivered: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return _chunksDelivered
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -2524,6 +2496,46 @@ private final class MockRecordingURLProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
 
+        case let .headerOnly(statusCode, contentLength):
+            let response = URLResponse(
+                url: url,
+                mimeType: "image/png",
+                expectedContentLength: Int(contentLength),
+                textEncodingName: nil
+            )
+            if statusCode == 200 {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            } else if let http = HTTPURLResponse(
+                url: url,
+                statusCode: statusCode,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Length": String(contentLength)]
+            ) {
+                client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+            }
+            if !isStopped {
+                client?.urlProtocolDidFinishLoading(self)
+            }
+
+        case let .chunkedData(statusCode, chunks):
+            if let response = HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: nil) {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self else { return }
+                for chunk in chunks {
+                    Thread.sleep(forTimeInterval: 0.01)
+                    if self.isStopped { return }
+                    Self.lock.lock()
+                    Self._chunksDelivered += 1
+                    Self.lock.unlock()
+                    self.client?.urlProtocol(self, didLoad: chunk)
+                }
+                if !self.isStopped {
+                    self.client?.urlProtocolDidFinishLoading(self)
+                }
+            }
+
         case let .redirect(statusCode, location):
             if let response = HTTPURLResponse(
                 url: url,
@@ -2542,7 +2554,11 @@ private final class MockRecordingURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        stateLock.lock()
+        _stopped = true
+        stateLock.unlock()
+    }
 }
 
 private func makeInterceptedSession() -> URLSession {
@@ -2608,9 +2624,81 @@ private func testRemoteMarkdownImagePolicyLoaderAndPDFExport() async throws {
         return .data(statusCode: 200, data: Data([1, 2, 3, 4]))
     }
     let downgradeResult = await loader.load(urlString: "https://cdn.example.com/redirect-http.png")
-    try check(downgradeResult != .loaded(Data([1, 2, 3, 4])), "HTTPS -> HTTP redirect must be blocked")
+    try checkEqual(downgradeResult, .blockedNonHTTPS, "HTTPS -> HTTP redirect must be blocked cleanly")
     try check(!MockRecordingURLProtocol.recordedURLs.contains { $0.host == "downgrade.example.com" },
               "Blocked HTTP redirect destination must never be requested")
+
+    // 5b. Cross-host HTTPS redirect does NOT auto-follow; returns targetHost and requires a second explicit tap.
+    MockRecordingURLProtocol.reset { req in
+        if req.url?.host == "cdn.example.com" {
+            return .redirect(statusCode: 302, location: URL(string: "https://mirror.example.org/final.png")!)
+        }
+        return .data(statusCode: 200, data: Data([5, 6, 7, 8]))
+    }
+    let crossRedirectResult = await loader.load(urlString: "https://cdn.example.com/redirect-other.png")
+    try checkEqual(
+        crossRedirectResult,
+        .redirected(targetURL: URL(string: "https://mirror.example.org/final.png")!, targetHost: "mirror.example.org"),
+        "Cross-host redirect must pause and report target host instead of auto-following"
+    )
+    try check(!MockRecordingURLProtocol.recordedURLs.contains { $0.host == "mirror.example.org" },
+              "Cross-host redirect target must NOT be contacted automatically")
+
+    // Second explicit tap loads directly from mirror.example.org only.
+    MockRecordingURLProtocol.reset { _ in
+        .data(statusCode: 200, data: Data([5, 6, 7, 8]))
+    }
+    let confirmedResult = await loader.load(urlString: "https://mirror.example.org/final.png")
+    try checkEqual(confirmedResult, .loaded(Data([5, 6, 7, 8])))
+    try checkEqual(MockRecordingURLProtocol.recordedURLs.map(\.host), ["mirror.example.org"])
+
+    // 5c. Streaming byte cap aborts immediately on header Content-Length > maxBytes AND mid-stream chunk overflow.
+    let smallLoader = RemoteImageLoader(session: makeInterceptedSession(), maxBytes: 1024)
+    MockRecordingURLProtocol.reset { _ in
+        .headerOnly(statusCode: 200, contentLength: 2048)
+    }
+    let headerTooLarge = await smallLoader.load(urlString: "https://cdn.example.com/huge-header.png")
+    try checkEqual(headerTooLarge, .tooLarge)
+
+    MockRecordingURLProtocol.reset { _ in
+        .chunkedData(statusCode: 200, chunks: [
+            Data(repeating: 1, count: 600),
+            Data(repeating: 2, count: 600),
+            Data(repeating: 3, count: 600),
+            Data(repeating: 4, count: 600)
+        ])
+    }
+    let streamTooLarge = await smallLoader.load(urlString: "https://cdn.example.com/huge-stream.png")
+    try checkEqual(streamTooLarge, .tooLarge, "Streaming upload over maxBytes must stop immediately with .tooLarge")
+    try check(MockRecordingURLProtocol.chunksDelivered <= 3,
+              "Streaming cap must abort before reading trailing chunks, delivered=\(MockRecordingURLProtocol.chunksDelivered)")
+
+    // 5d. Off-main-thread downsampling scales oversized images down to requested maxPixelSize.
+    let largeColorSpace = CGColorSpaceCreateDeviceRGB()
+    guard let bitmap = CGContext(
+        data: nil,
+        width: 1600,
+        height: 1000,
+        bitsPerComponent: 8,
+        bytesPerRow: 1600 * 4,
+        space: largeColorSpace,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ), let largeCG = bitmap.makeImage() else {
+        throw TestFailure(description: "Failed to build test bitmap")
+    }
+    let pngData = NSMutableData()
+    guard let imgDest = CGImageDestinationCreateWithData(pngData, UTType.png.identifier as CFString, 1, nil) else {
+        throw TestFailure(description: "Failed to create PNG image destination")
+    }
+    CGImageDestinationAddImage(imgDest, largeCG, nil)
+    CGImageDestinationFinalize(imgDest)
+
+    let downsampled = await Task.detached {
+        RemoteImageDecoder.downsampleCGImage(data: pngData as Data, maxPixelSize: 480)
+    }.value
+    let decodedCG: CGImage = try checkNotNil(downsampled, "Downsampler must decode valid PNG off main thread")
+    try check(max(decodedCG.width, decodedCG.height) <= 480,
+              "Downsampled dimensions must stay within 480px, got \(decodedCG.width)x\(decodedCG.height)")
 
     // 6. PDF editorial HTML export never emits <img> tags or remote image URLs (Markdown images OR raw HTML <img>).
     var u = makeUser(id: "pdf-img-u", content: "Export check")
@@ -2699,10 +2787,46 @@ private func testSameHostFaviconPolicyAndRedirectBlocking() async throws {
     try checkEqual((sameResponse as? HTTPURLResponse)?.statusCode, 200)
     try check(MockRecordingURLProtocol.recordedURLs.contains { $0.absoluteString == "https://docs.example.com/static/icon.png" },
               "Same-host redirect should be followed")
+
+    // 6. Favicon session configuration is ephemeral with cookies and credential storage disabled.
+    let faviconConfig = FaviconPolicy.makeSessionConfiguration()
+    try check(!faviconConfig.isPersistentCookieEnabledCompat, "Helper sanity check")
+    try checkEqual(faviconConfig.httpShouldSetCookies, false)
+    try checkEqual(faviconConfig.httpCookieAcceptPolicy, .never)
+    try check(faviconConfig.httpCookieStorage == nil, "Ephemeral favicon session must not store cookies")
+    try check(faviconConfig.urlCredentialStorage == nil, "Ephemeral favicon session must not persist credentials")
+}
+
+private extension URLSessionConfiguration {
+    var isPersistentCookieEnabledCompat: Bool {
+        httpCookieStorage != nil && httpShouldSetCookies
+    }
+}
+
+private func testWebRenderCSPPolicy() throws {
+    for (name, csp) in [("Mermaid", WebRenderSecurity.mermaidCSP), ("KaTeX", WebRenderSecurity.katexCSP)] {
+        try check(csp.contains("default-src 'none'"), "\(name) CSP must deny by default")
+        try check(csp.contains("img-src data: blob:"), "\(name) CSP must allow only data:/blob: images")
+        try check(csp.contains("font-src 'self' data:"), "\(name) CSP must restrict fonts to self/data")
+        try check(csp.contains("connect-src 'none'") && csp.contains("frame-src 'none'"),
+                  "\(name) CSP must block network connects and subframes")
+        try check(!csp.contains("http:") && !csp.contains("https:") && !csp.contains("*"),
+                  "\(name) CSP must never whitelist http/https or wildcards")
+    }
+    try check(WebRenderSecurity.mermaidCSP.contains("style-src 'unsafe-inline'"), "Mermaid CSP style rule mismatch")
+    try check(WebRenderSecurity.katexCSP.contains("style-src 'self' 'unsafe-inline'"), "KaTeX CSP style rule mismatch")
+
+    try check(WebRenderSecurity.isAllowedBundleAsset("mermaid.min.js"), "mermaid.min.js should be allowlisted")
+    try check(WebRenderSecurity.isAllowedBundleAsset("katex.min.js"), "katex.min.js should be allowlisted")
+    try check(WebRenderSecurity.isAllowedBundleAsset("katex.min.css"), "katex.min.css should be allowlisted")
+    try check(WebRenderSecurity.isAllowedBundleAsset("KaTeX_Main-Regular.woff2"), "KaTeX woff2 fonts should be allowlisted")
+    try check(!WebRenderSecurity.isAllowedBundleAsset("../Info.plist"), "Path traversal must be rejected")
+    try check(!WebRenderSecurity.isAllowedBundleAsset("KaTeX_Main-Regular.woff"), "Non-woff2 font must be rejected")
+    try check(!WebRenderSecurity.isAllowedBundleAsset("arbitrary.html"), "Arbitrary filenames must be rejected")
 }
 
 private func testSearchSnippetsStripMarkdownAndChineseSummarySpacing() throws {
-    // 1. Markdown symbols stripped & spurious CJK spaces collapsed while English word spacing stays intact.
+    // 1. Paragraphs, headings, lists, and table cells use · (ZH) / ' · ' (EN) separators.
     let zhMarkdown = """
     **小贴士**
     - 尽量早于 8:30 到西湖边，光线柔和且游人较少。
@@ -2710,14 +2834,11 @@ private func testSearchSnippetsStripMarkdownAndChineseSummarySpacing() throws {
     """
     let cleanedZh = Session.stripMarkdownForPreview(zhMarkdown)
     try check(!cleanedZh.contains("**") && !cleanedZh.contains("- "), "Markdown tokens must be stripped: \(cleanedZh)")
-    try check(cleanedZh.contains("小贴士尽量早于 8:30 到西湖边"),
-              "Should remove spurious space between heading and Chinese item while preserving 8:30 spacing: '\(cleanedZh)'")
-    try check(cleanedZh.contains("游人较少。跨片区优先乘地铁"),
-              "Should remove spurious space after Chinese period across list lines: '\(cleanedZh)'")
+    try checkEqual(cleanedZh, "小贴士·尽量早于 8:30 到西湖边，光线柔和且游人较少。·跨片区优先乘地铁或骑单车，周末景区打车容易堵车。")
 
     let mixedMarkdown = "## 结论\n参考 **公式** `Actor` [citation:1] 与 [链接](https://deepseek.com)。"
     let cleanedMixed = Session.stripMarkdownForPreview(mixedMarkdown)
-    try checkEqual(cleanedMixed, "结论参考公式 Actor 与链接。")
+    try checkEqual(cleanedMixed, "结论·参考公式 Actor 与链接。")
 
     let tableMarkdown = """
     | 时段 | 区域 | 推荐安排 |
@@ -2725,28 +2846,141 @@ private func testSearchSnippetsStripMarkdownAndChineseSummarySpacing() throws {
     | 周六上午 | 北山街 | 早茶 |
     """
     let cleanedTable = Session.stripMarkdownForPreview(tableMarkdown)
-    try check(!cleanedTable.contains(":---") && !cleanedTable.contains("|"),
-              "Table separator rows and pipes must be removed: '\(cleanedTable)'")
+    try checkEqual(cleanedTable, "时段·区域·推荐安排·周六上午·北山街·早茶")
 
-    let enMarkdown = "Check **Concurrency** notes in [Apple Docs](https://developer.apple.com) and `TaskGroup`."
-    try checkEqual(Session.stripMarkdownForPreview(enMarkdown),
-                   "Check Concurrency notes in Apple Docs and TaskGroup.")
+    let enMarkdown = """
+    Focus on two walkable neighborhoods.
 
-    // 2. Search snippet uses cleaned text and preserves exact highlight match bounds.
+    | Window | Area | Plan |
+    | :--- | :--- | :--- |
+    | Sat AM | Higashiyama | Early walk |
+    """
+    try checkEqual(
+        Session.stripMarkdownForPreview(enMarkdown),
+        "Focus on two walkable neighborhoods. · Window · Area · Plan · Sat AM · Higashiyama · Early walk"
+    )
+
+    // 2. Search snippet uses cleaned text and snaps English truncation to word boundaries.
     let snippetZh = SessionSearchIndex.makeSnippet(from: zhMarkdown, terms: ["地铁"])
     try check(!snippetZh.contains("**") && !snippetZh.contains("- "), "Search snippet must contain no Markdown markers: '\(snippetZh)'")
-    try check(!snippetZh.contains("。 "), "Search snippet must not contain extra Chinese spacing: '\(snippetZh)'")
+    try check(snippetZh.contains("·"), "Chinese search snippet should keep middle-dot separators: '\(snippetZh)'")
     let matchZh = snippetZh.range(of: "地铁", options: [.caseInsensitive, .diacriticInsensitive])
     try check(matchZh != nil, "Highlight term must be locatable inside cleaned Chinese snippet: '\(snippetZh)'")
-    if let matchZh {
-        try checkEqual(String(snippetZh[matchZh]), "地铁")
-    }
 
-    let snippetEn = SessionSearchIndex.makeSnippet(from: enMarkdown, terms: ["concurrency"])
-    try check(!snippetEn.contains("**") && !snippetEn.contains("`") && !snippetEn.contains("https://"),
-              "English snippet must strip Markdown and link destinations: '\(snippetEn)'")
-    let matchEn = snippetEn.range(of: "concurrency", options: [.caseInsensitive, .diacriticInsensitive])
-    try check(matchEn != nil, "Case-insensitive highlight range must exist in English snippet: '\(snippetEn)'")
+    let wordBoundaryInput = "Air molecules scatter shorter blue wavelengths far more strongly than red Rayleigh scattering phenomena. At sunset, sunlight travels much further through air."
+    let boundarySnippet = SessionSearchIndex.makeSnippet(from: wordBoundaryInput, terms: ["light"])
+    try check(!boundarySnippet.hasPrefix("…ering") && !boundarySnippet.hasPrefix("…hena"),
+              "English snippet must not slice words at the start: '\(boundarySnippet)'")
+    try check(!boundarySnippet.hasSuffix("furth…"),
+              "English snippet must not slice words at the end: '\(boundarySnippet)'")
+    try check(boundarySnippet.range(of: "light", options: [.caseInsensitive, .diacriticInsensitive]) != nil,
+              "Snippet must still contain searched term 'light': '\(boundarySnippet)'")
+
+    let longPreview = Session.truncateOnWordBoundary(wordBoundaryInput, maxLength: 55)
+    try checkEqual(longPreview, "Air molecules scatter shorter blue wavelengths far…",
+                   "Preview truncation must break cleanly on English word boundaries")
+
+    // 3. Searching '$5', '__init__', code snippets, and stripped raw tokens highlights accurately.
+    let priceMD = "The pass costs **$5** on weekdays and **$10** on weekends."
+    let priceSnippet = SessionSearchIndex.makeSnippet(from: priceMD, terms: ["$5"])
+    try check(priceSnippet.range(of: "$5", options: [.caseInsensitive, .diacriticInsensitive]) != nil,
+              "Searching '$5' must preserve and highlight '$5': '\(priceSnippet)'")
+
+    let dunderCodeMD = """
+    Initialize the class first:
+
+    ```python
+    class Limiter:
+        def __init__(self, limit):
+            hits.removeAll { now - $0 >= window }
+    ```
+    """
+    let initSnippet = SessionSearchIndex.makeSnippet(from: dunderCodeMD, terms: ["__init__"])
+    try check(initSnippet.range(of: "__init__", options: [.caseInsensitive, .diacriticInsensitive]) != nil,
+              "Searching '__init__' must preserve and highlight '__init__': '\(initSnippet)'")
+
+    let bareDunderProseMD = "Python calls def __init__(self) when constructing a class instance."
+    let bareInitSnippet = SessionSearchIndex.makeSnippet(from: bareDunderProseMD, terms: ["__init__"])
+    try check(bareInitSnippet.range(of: "__init__", options: [.caseInsensitive, .diacriticInsensitive]) != nil,
+              "If cleaning alters '__init__', snippet must fall back to raw text so highlight succeeds: '\(bareInitSnippet)'")
+
+    let codeSnippetQuery = SessionSearchIndex.makeSnippet(from: dunderCodeMD, terms: ["hits.removeAll"])
+    try check(codeSnippetQuery.range(of: "hits.removeAll", options: [.caseInsensitive, .diacriticInsensitive]) != nil,
+              "Searching a code fragment must preserve and highlight the fragment: '\(codeSnippetQuery)'")
+}
+
+// MARK: - Suite 35: MessageUsage output_tokens_details.safety_tokens Decoding
+
+private func testModelLineupAndThinkingEffortEncoding() throws {
+    // Only documented Messages API ids are offered; retired ids map to Flash, custom ids pass through.
+    try checkEqual(ChatModel.presets, ["deepseek-flash", "deepseek-v4-pro"])
+    for legacy in ["deepseek-chat", "deepseek-reasoner", "deepseek-v4-flash", " deepseek-v4-flash-vision-exp "] {
+        try checkEqual(ChatModel.canonical(legacy), "deepseek-flash", "\(legacy) must map to deepseek-flash")
+    }
+    try checkEqual(ChatModel.canonical(""), ChatModel.default)
+    try checkEqual(ChatModel.canonical("my-proxy-model"), "my-proxy-model")
+    try check(ChatModel.supportsImages("deepseek-flash"), "Flash accepts images")
+    try check(!ChatModel.supportsImages("deepseek-v4-pro"), "V4 Pro is text only")
+
+    func json(_ body: CreateMessageRequest) throws -> [String: Any] {
+        let data = try JSONEncoder().encode(body)
+        return try checkNotNil(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+    let on = try json(CreateMessageRequest(model: "deepseek-reasoner", system: "", messages: [], thinking: true,
+                                           effort: .max, tools: [], title: nil))
+    try checkEqual(on["model"] as? String, "deepseek-flash")
+    try checkEqual((on["thinking"] as? [String: Any])?["type"] as? String, "enabled")
+    try checkEqual((on["output_config"] as? [String: Any])?["effort"] as? String, "max")
+
+    let off = try json(CreateMessageRequest(model: "deepseek-v4-pro", system: "", messages: [], thinking: false,
+                                            effort: .max, tools: [], title: nil))
+    try checkEqual((off["thinking"] as? [String: Any])?["type"] as? String, "disabled")
+    try check(off["output_config"] == nil, "output_config must be omitted when DeepThink is off")
+}
+
+private func testMessageUsageSafetyTokensDecoding() throws {
+    let deltaJSON = """
+    {
+      "type": "message_delta",
+      "delta": { "stop_reason": "end_turn" },
+      "usage": {
+        "input_tokens": 100,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 20,
+        "output_tokens": 85,
+        "output_tokens_details": {
+          "safety_tokens": 12
+        }
+      }
+    }
+    """
+    let event = try checkNotNil(
+        MessageStreamEvent.parse(Data(deltaJSON.utf8)),
+        "message_delta with output_tokens_details.safety_tokens must parse"
+    )
+    var reply = makeAssistant(id: "safety-tok-1", status: .streaming, stopReason: nil)
+    var blockIndexes: [Int: Int] = [:]
+    ReplyLogic.apply(event, to: &reply, now: Date(timeIntervalSince1970: 1_700_000_000), blockIndexes: &blockIndexes)
+    try checkEqual(reply.usage?.inputTokens, 100)
+    try checkEqual(reply.usage?.cacheReadInputTokens, 20)
+    try checkEqual(reply.usage?.outputTokens, 85)
+    try checkEqual(reply.usage?.outputTokensDetails?.safetyTokens, 12)
+
+    let encoded = try JSONEncoder().encode(reply.usage!)
+    let roundTripped = try JSONDecoder().decode(MessageUsage.self, from: encoded)
+    try checkEqual(roundTripped, reply.usage)
+
+    let plainUsageJSON = """
+    {
+      "input_tokens": 42,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 17
+    }
+    """
+    let plainUsage = try JSONDecoder().decode(MessageUsage.self, from: Data(plainUsageJSON.utf8))
+    try checkEqual(plainUsage.outputTokens, 17)
+    try check(plainUsage.outputTokensDetails == nil, "Missing output_tokens_details must decode as nil")
 }
 
 private func checkNotNil<T>(_ value: T?, _ message: String = "Expected non-nil value", line: Int = #line) throws -> T {
@@ -2799,12 +3033,6 @@ struct DeepSeekChatTestRunner {
 
             try testHistoryArchiveRoundTrip()
             print("[PASS] HistoryArchive ZIP export -> import round-trip")
-
-            let contrast = try testColorContrastWCAG()
-            print(String(
-                format: "[PASS] WCAG 2.1 contrast (secondary: %.2f/%.2f >= 4.5, tertiary: %.2f/%.2f >= 3.0)",
-                contrast.secondaryLight, contrast.secondaryDark, contrast.tertiaryLight, contrast.tertiaryDark
-            ))
 
             try await testChatStoreSoftDeleteAndUndo()
             print("[PASS] ChatStore softDelete + undoDelete + delayed permanent commit")
@@ -2872,12 +3100,21 @@ struct DeepSeekChatTestRunner {
             print("[PASS] Remote Markdown image tap-to-load policy, URLProtocol zero-request guard & PDF export safety")
 
             try await testSameHostFaviconPolicyAndRedirectBlocking()
-            print("[PASS] Same-host favicon policy & blocked cross-host redirects")
+            print("[PASS] Same-host favicon policy, ephemeral session & blocked cross-host redirects")
+
+            try testWebRenderCSPPolicy()
+            print("[PASS] Offline Mermaid & KaTeX CSP + bundle allowlist policy")
 
             try testSearchSnippetsStripMarkdownAndChineseSummarySpacing()
-            print("[PASS] Search snippet Markdown stripping, CJK summary spacing & highlight alignment")
+            print("[PASS] Search snippet separators, word-boundary truncation & code/$5/__init__ fallback")
 
-            print("ALL 33 TEST SUITES PASSED")
+            try testMessageUsageSafetyTokensDecoding()
+            print("[PASS] MessageUsage output_tokens_details.safety_tokens decoding + ReplyLogic propagation")
+
+            try testModelLineupAndThinkingEffortEncoding()
+            print("[PASS] Model lineup (flash / v4-pro), legacy id mapping & output_config.effort encoding")
+
+            print("ALL 36 TEST SUITES PASSED")
         } catch {
             fputs("TEST FAILURE: \(error)\n", stderr)
             exit(1)

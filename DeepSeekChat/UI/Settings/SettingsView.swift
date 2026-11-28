@@ -1,10 +1,9 @@
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
-import UserNotifications
 
-/// Two-level Apple Settings hierarchy: top-level quick Theme/Language toggles + 5 categories
-/// (`通用`, `模型与对话`, `账户与 API`, `数据与隐私`, `关于`), each pushing into focused controls.
+/// Settings root grouped by purpose (design spec): 对话 (model, effort, system prompt), 显示 (appearance,
+/// language, general), 账户与数据 (API account, data), then 关于. Detail pages push from each row.
 struct SettingsView: View {
     @Environment(\.appContainer) private var container
     @Environment(\.windowSession) private var windowSession
@@ -49,8 +48,10 @@ private struct SettingsScreen: View {
 
         NavigationStack(path: $path) {
             Form {
-                quickAppearanceSection(settings: settings)
-                categoriesSection
+                chatSection(settings: settings)
+                displaySection(settings: settings)
+                accountDataSection
+                aboutSection
             }
             .navigationTitle(tr("settings"))
             .navigationBarTitleDisplayMode(.inline)
@@ -161,84 +162,121 @@ private struct SettingsScreen: View {
         }
     }
 
-    @ViewBuilder
-    private func quickAppearanceSection(settings: AppSettings) -> some View {
-        @Bindable var settings = settings
-        Section {
-            VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                Text(tr("avatarMenuSettingsDialogThemeItemLabel"))
-                    .font(DSFont.rowTitle)
-                    .foregroundStyle(Color.primaryText)
-                Picker(tr("avatarMenuSettingsDialogThemeItemLabel"), selection: $settings.theme) {
-                    ForEach(ThemePreference.allCases) { preference in
-                        Text(tr(themeTitleKey(preference))).tag(preference)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-            .padding(.vertical, DSSpacing.xxs)
-
-            Picker(selection: $settings.locale) {
-                Text(tr("settingsLocaleZhCN")).tag(AppLocale.zhCN)
-                Text(tr("settingsLocaleEnUS")).tag(AppLocale.enUS)
-            } label: {
-                Label {
-                    Text(tr("settingsLocalePreference"))
-                } icon: {
-                    Image(systemName: "globe")
-                        .foregroundStyle(Color.secondaryText)
-                }
-            }
-        } header: {
-            Text(tr("appearance"))
-                .font(.footnote)
-                .fontWeight(.regular)
+    /// Settings row label: monochrome outline SF Symbol in secondary gray, as in the system Settings app.
+    private func rowLabel(_ title: String, systemImage: String) -> some View {
+        Label {
+            Text(title)
+                .foregroundStyle(Color.primaryText)
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(Color.secondaryText)
         }
     }
 
-    private var categoriesSection: some View {
-        let settings = container.settings
-        let store = container.chatStore
+    private func groupHeader(_ key: String) -> some View {
+        Text(tr(key))
+            .font(.footnote)
+            .fontWeight(.regular)
+    }
 
-        return Section {
-            NavigationLink(value: SettingsCategory.general) {
-                Label {
-                    Text(tr("settingsCategoryGeneral"))
-                } icon: {
-                    Image(systemName: "gearshape")
-                        .foregroundStyle(Color.secondaryText)
-                }
-            }
-            .accessibilityIdentifier("settings.category.general")
-
+    @ViewBuilder
+    private func chatSection(settings: AppSettings) -> some View {
+        @Bindable var settings = settings
+        let trimmedPrompt = settings.customSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        Section {
             NavigationLink(value: SettingsCategory.modelAndChat) {
                 LabeledContent {
                     Text(AppSettings.modelDisplayInfo(for: settings.resolvedModel).shortName)
                         .foregroundStyle(Color.secondaryText)
                         .lineLimit(1)
                 } label: {
-                    Label {
-                        Text(tr("settingsCategoryModelChat"))
-                    } icon: {
-                        Image(systemName: "sparkles")
-                            .foregroundStyle(Color.secondaryText)
-                    }
+                    rowLabel(tr("settingsDefaultModel"), systemImage: "cpu")
                 }
             }
             .accessibilityIdentifier("settings.category.modelAndChat")
 
+            Picker(selection: $settings.thinkingEffort) {
+                ForEach(ThinkingEffort.allCases, id: \.self) { effort in
+                    Text(effort.localizedName).tag(effort)
+                }
+            } label: {
+                rowLabel(tr("thinkingEffortTitle"), systemImage: "atom")
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("settings.root.thinkingEffort")
+
+            NavigationLink {
+                SystemPromptSettingsView(settings: settings)
+            } label: {
+                LabeledContent {
+                    Text(trimmedPrompt.isEmpty ? tr("systemPromptDefault") : trimmedPrompt)
+                        .foregroundStyle(Color.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } label: {
+                    rowLabel(tr("systemPromptTitle"), systemImage: "text.alignleft")
+                }
+            }
+            .accessibilityIdentifier("settings.root.systemPrompt")
+        } header: {
+            groupHeader("settingsGroupChat")
+        }
+    }
+
+    @ViewBuilder
+    private func displaySection(settings: AppSettings) -> some View {
+        @Bindable var settings = settings
+        Section {
+            Picker(selection: $settings.theme) {
+                ForEach(ThemePreference.allCases) { preference in
+                    Text(tr(themeTitleKey(preference))).tag(preference)
+                }
+            } label: {
+                rowLabel(tr("appearance"), systemImage: "circle.lefthalf.filled")
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("settings.themePicker")
+
+            // Language is the system per-app setting (Settings › Apps › Vitro › Language).
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                LabeledContent {
+                    HStack(spacing: DSSpacing.xxs) {
+                        Text(tr(settings.locale == .zhCN ? "settingsLocaleZhCN" : "settingsLocaleEnUS"))
+                        Image(systemName: "arrow.up.forward")
+                            .imageScale(.small)
+                    }
+                    .foregroundStyle(Color.secondaryText)
+                } label: {
+                    rowLabel(tr("settingsLocalePreference"), systemImage: "globe")
+                }
+            }
+            .accessibilityHint(tr("settingsLocaleSystemHint"))
+            .accessibilityIdentifier("settings.languageButton")
+
+            NavigationLink(value: SettingsCategory.general) {
+                rowLabel(tr("settingsCategoryGeneral"), systemImage: "gearshape")
+            }
+            .accessibilityIdentifier("settings.category.general")
+        } header: {
+            groupHeader("settingsGroupDisplay")
+        }
+    }
+
+    private var accountDataSection: some View {
+        let settings = container.settings
+        let store = container.chatStore
+        return Section {
             NavigationLink(value: SettingsCategory.accountAndAPI) {
                 LabeledContent {
                     Text(settings.hasAPIKey ? settings.activeProfile.name : tr("apiKeyNotConfigured"))
                         .foregroundStyle(settings.hasAPIKey ? Color.secondaryText : Color.errorText)
                         .lineLimit(1)
                 } label: {
-                    Label {
-                        Text(tr("settingsCategoryAccountAPI"))
-                    } icon: {
-                        Image(systemName: "key.horizontal")
-                            .foregroundStyle(Color.secondaryText)
-                    }
+                    rowLabel(tr("settingsCategoryAccountAPI"), systemImage: "key")
                 }
             }
             .accessibilityIdentifier("settings.category.accountAndAPI")
@@ -249,16 +287,17 @@ private struct SettingsScreen: View {
                         .foregroundStyle(Color.secondaryText)
                         .lineLimit(1)
                 } label: {
-                    Label {
-                        Text(tr("settingsCategoryDataPrivacy"))
-                    } icon: {
-                        Image(systemName: "externaldrive")
-                            .foregroundStyle(Color.secondaryText)
-                    }
+                    rowLabel(tr("settingsCategoryDataPrivacy"), systemImage: "externaldrive")
                 }
             }
             .accessibilityIdentifier("settings.category.dataAndPrivacy")
+        } header: {
+            groupHeader("settingsGroupAccountData")
+        }
+    }
 
+    private var aboutSection: some View {
+        Section {
             NavigationLink(value: SettingsCategory.about) {
                 LabeledContent {
                     Text(appVersion)
@@ -266,12 +305,7 @@ private struct SettingsScreen: View {
                         .foregroundStyle(Color.secondaryText)
                         .lineLimit(1)
                 } label: {
-                    Label {
-                        Text(tr("settingsCategoryAbout"))
-                    } icon: {
-                        Image(systemName: "info.circle")
-                            .foregroundStyle(Color.secondaryText)
-                    }
+                    rowLabel(tr("settingsCategoryAbout"), systemImage: "info.circle")
                 }
             }
             .accessibilityIdentifier("settings.category.about")
@@ -291,7 +325,7 @@ private struct SettingsScreen: View {
 
 private struct GeneralSettingsDetailView: View {
     let container: AppContainer
-    @State private var notificationStatus: UNAuthorizationStatus = .notDetermined
+    @State private var notificationStatus: GenerationNotificationAuthorization = .notDetermined
 
     var body: some View {
         @Bindable var settings = container.settings
@@ -331,7 +365,7 @@ private struct GeneralSettingsDetailView: View {
                 if notificationStatus != .authorized {
                     Button(tr(notificationStatus == .denied ? "notificationsOpenSystemSettings" : "notificationsEnableAction")) {
                         Task {
-                            notificationStatus = await BackgroundGenerationManager.shared.requestProminentAuthorization()
+                            notificationStatus = await container.notifications.requestProminentAuthorization()
                         }
                     }
                     .foregroundStyle(Color.brandText)
@@ -341,7 +375,7 @@ private struct GeneralSettingsDetailView: View {
         .navigationTitle(tr("settingsCategoryGeneral"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            notificationStatus = await BackgroundGenerationManager.shared.currentAuthorizationStatus()
+            notificationStatus = await container.notifications.currentAuthorizationStatus()
         }
     }
 
@@ -349,11 +383,9 @@ private struct GeneralSettingsDetailView: View {
         switch notificationStatus {
         case .authorized:
             return tr("notificationsStatusEnabled")
-        case .provisional, .ephemeral:
+        case .provisional:
             return tr("notificationsStatusQuiet")
         case .denied, .notDetermined:
-            return tr("notificationsStatusOff")
-        @unknown default:
             return tr("notificationsStatusOff")
         }
     }
@@ -429,22 +461,19 @@ private struct ModelChatSettingsDetailView: View {
                 Text(tr("modelFooter"))
             }
 
-            Section {
-                NavigationLink {
-                    SystemPromptSettingsView(settings: settings)
-                } label: {
-                    let trimmedPrompt = settings.customSystemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
-                    LabeledContent(tr("systemPromptTitle")) {
-                        Text(trimmedPrompt.isEmpty ? tr("systemPromptDefault") : trimmedPrompt)
-                            .foregroundStyle(Color.secondaryText)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
-            }
         }
-        .navigationTitle(tr("settingsCategoryModelChat"))
+        .navigationTitle(tr("settingsDefaultModel"))
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+extension ThinkingEffort {
+    @MainActor var localizedName: String {
+        switch self {
+        case .low: tr("thinkingEffortLow")
+        case .high: tr("thinkingEffortHigh")
+        case .max: tr("thinkingEffortMax")
+        }
     }
 }
 
@@ -611,7 +640,7 @@ private struct AccountAPISettingsDetailView: View {
                 }
                 .padding(.horizontal, DSSpacing.md)
                 .padding(.vertical, DSSpacing.sm)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
+                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
                 .listRowInsets(EdgeInsets(top: DSSpacing.md, leading: DSSpacing.lg, bottom: DSSpacing.md, trailing: DSSpacing.lg))
 
                 Button {

@@ -4,7 +4,6 @@ cd "${0:A:h}/.."
 mkdir -p build/ModuleCache
 
 FILES=(
-  DeepSeekChat/Core/DesignPalette.swift
   DeepSeekChat/Core/API/*.swift
   DeepSeekChat/Core/DI/CoreProtocols.swift
   DeepSeekChat/Core/DI/DeepLink.swift

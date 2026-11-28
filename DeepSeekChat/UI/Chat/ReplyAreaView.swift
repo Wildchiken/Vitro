@@ -134,7 +134,7 @@ private struct StepRow: View {
             Group {
                 if isDotStep {
                     Circle()
-                        .fill(dotActive ? Color.brand : Color.dimmedLine)
+                        .fill(dotActive ? Color.brand : Color.hairline)
                         .frame(width: 5, height: 5)
                         .scaleEffect(dotActive && pulsing ? 1.35 : 1)
                         .opacity(dotActive && pulsing ? 0.55 : 1)
@@ -162,7 +162,7 @@ private struct StepRow: View {
             }
             if !isLast {
                 Rectangle()
-                    .fill(Color.dimmedLine)
+                    .fill(Color.hairline)
                     .frame(width: 1.5)
                     .frame(maxHeight: .infinity)
             }
@@ -370,7 +370,7 @@ private struct PageChip: View {
                             path.move(to: CGPoint(x: 0, y: 0.5))
                             path.addLine(to: CGPoint(x: proxy.size.width, y: 0.5))
                         }
-                        .stroke(Color.dimmedLine, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+                        .stroke(Color.hairline, style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
                     }
                     .frame(height: 1)
                 }

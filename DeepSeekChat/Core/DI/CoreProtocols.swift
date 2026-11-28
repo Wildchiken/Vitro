@@ -112,3 +112,31 @@ final class NoopBackgroundGenerationCoordinator: BackgroundGenerationCoordinatin
     func notifyGenerationCompleted(sessionId: String, sessionTitle: String, preview: String) {}
     func notifyGenerationInterrupted(sessionId: String, sessionTitle: String) {}
 }
+
+/// Notification permission states the UI cares about (mirrors `UNAuthorizationStatus` without importing it into Core).
+enum GenerationNotificationAuthorization: Sendable {
+    case notDetermined, denied, authorized, provisional
+}
+
+/// UI-facing side of background generation: notification permission, delivered-notification cleanup
+/// and the "left during generation" primer. Injected through `AppContainer.notifications`.
+@MainActor
+protocol GenerationNotificationControlling: AnyObject {
+    func clearDeliveredNotifications(for sessionId: String)
+    func noteBackgroundedDuringGeneration()
+    /// Returns true when the in-app notification primer should be shown for this foreground return.
+    func shouldShowPrimerOnForegroundReturn() async -> Bool
+    @discardableResult
+    func requestProminentAuthorization() async -> GenerationNotificationAuthorization
+    func currentAuthorizationStatus() async -> GenerationNotificationAuthorization
+}
+
+@MainActor
+final class NoopGenerationNotificationController: GenerationNotificationControlling {
+    init() {}
+    func clearDeliveredNotifications(for sessionId: String) {}
+    func noteBackgroundedDuringGeneration() {}
+    func shouldShowPrimerOnForegroundReturn() async -> Bool { false }
+    func requestProminentAuthorization() async -> GenerationNotificationAuthorization { .authorized }
+    func currentAuthorizationStatus() async -> GenerationNotificationAuthorization { .authorized }
+}

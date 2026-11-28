@@ -168,7 +168,7 @@ private struct OnboardingScreen: View {
                 .padding(.leading, DSSpacing.md)
                 .padding(.trailing, DSSpacing.xs)
                 .padding(.vertical, DSSpacing.xxs)
-                .elevatedSurface(in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
+                .elevatedSurface(in: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
 
                 inlineStatus(vm)
 

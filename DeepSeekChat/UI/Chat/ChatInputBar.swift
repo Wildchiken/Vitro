@@ -3,18 +3,16 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Single-row iMessage-style floating glass capsule composer:
-/// leading `+` menu (attachments + DeepThink/Search toggles), auto-growing input field,
-/// active capability tags above only when enabled, and a trailing 3-state morphing mic/send/stop action.
+/// Two-row composer card (design spec): attachments and an auto-growing text field on top,
+/// then DeepThink / Search chips on the left and the `+` menu and mic/send/stop button on the right.
 struct ChatInputBar: View {
     var sessionId: String?
-    var isCenteredWelcome = false
 
     @Environment(\.appContainer) private var container
     @Environment(\.windowSession) private var windowSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var rawButtonIconSize: CGFloat = 18
-    @ScaledMetric(relativeTo: .body) private var rawControlCircleSize: CGFloat = 34
+    @ScaledMetric(relativeTo: .body) private var rawControlCircleSize: CGFloat = 36
     @ScaledMetric(relativeTo: .body) private var rawControlRowHeight: CGFloat = 40
     @State private var voice = VoiceInputController()
     @FocusState private var focused: Bool
@@ -27,7 +25,9 @@ struct ChatInputBar: View {
     @State private var showCamera = false
 
     private var buttonIconSize: CGFloat { min(26, max(18, rawButtonIconSize)) }
-    private var controlCircleSize: CGFloat { min(46, max(34, rawControlCircleSize)) }
+    private var controlCircleSize: CGFloat { min(46, max(36, rawControlCircleSize)) }
+    /// Hit area for the in-card buttons: at least 44 pt, growing with the visible circle.
+    private var controlHitSize: CGFloat { max(44, controlCircleSize + 4) }
     private var controlRowHeight: CGFloat { min(52, max(40, rawControlRowHeight)) }
 
     private enum TrailingActionMode: Equatable {
@@ -117,21 +117,14 @@ struct ChatInputBar: View {
                     preservedDraftBar
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
-                if !draft.attachments.isEmpty {
-                    DraftAttachmentsRow(draftKey: draftKey, attachments: draft.attachments)
-                }
-                if thinkingEnabled || searchEnabled {
-                    activeCapabilityTags
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                singleRowCapsule
+                composerCard
             }
         }
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: thinkingEnabled)
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: searchEnabled)
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: draft.attachments.isEmpty)
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: preservedDraftKeys.count)
-        .padding(.horizontal, isCenteredWelcome ? 0 : DSSpacing.lg)
+        .padding(.horizontal, DSSpacing.lg)
         .padding(.bottom, 0)
         .frame(maxWidth: DSLayout.readableWidth)
         .frame(maxWidth: .infinity)
@@ -218,7 +211,7 @@ struct ChatInputBar: View {
         .padding(.horizontal, DSSpacing.md)
         .padding(.vertical, DSSpacing.sm)
         .frame(minHeight: 46)
-        .modifier(ComposerSurfaceModifier(isCenteredWelcome: isCenteredWelcome, isFocused: false))
+        .modifier(ComposerSurfaceModifier(isFocused: false))
     }
 
     // MARK: - Preserved New-Chat Draft Switcher
@@ -299,44 +292,62 @@ struct ChatInputBar: View {
         return ""
     }
 
-    // MARK: - Active Capability Tags (Shown Only When Enabled)
+    // MARK: - Capability Chips (always visible, like the toggles in mainstream chat apps)
 
-    @ViewBuilder
-    private var activeCapabilityTags: some View {
-        HStack(spacing: DSSpacing.xs) {
-            if thinkingEnabled {
-                ActiveCapabilityTag(title: tr("thinkingSwitchShort"), icon: .think) {
-                    withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
-                        thinkingBinding.wrappedValue = false
+    private var capabilityChips: some View {
+        HStack(spacing: DSSpacing.sm) {
+            CapabilityChip(title: tr("thinkingSwitchShort"), systemImage: "atom", isOn: thinkingEnabled) {
+                withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
+                    thinkingBinding.wrappedValue.toggle()
+                }
+            }
+            // Long-press: pick the thinking strength without leaving the chat.
+            .contextMenu {
+                Picker(tr("thinkingEffortTitle"), selection: Bindable(settings).thinkingEffort) {
+                    ForEach(ThinkingEffort.allCases, id: \.self) { effort in
+                        Text(effort.localizedName).tag(effort)
                     }
                 }
-                .accessibilityIdentifier("composer.tag.thinking")
             }
-            if searchEnabled {
-                ActiveCapabilityTag(title: tr("searchShort"), icon: .globe) {
-                    withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
-                        searchBinding.wrappedValue = false
-                    }
+            .accessibilityHint(tr("thinkingEffortChipHint", ["effort": settings.thinkingEffort.localizedName]))
+            .accessibilityIdentifier("composer.chip.thinking")
+
+            CapabilityChip(title: tr("searchShort"), systemImage: "globe", isOn: searchEnabled) {
+                withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
+                    searchBinding.wrappedValue.toggle()
                 }
-                .accessibilityIdentifier("composer.tag.search")
             }
+            .accessibilityIdentifier("composer.chip.search")
+
         }
         .sensoryFeedback(.selection, trigger: thinkingEnabled)
         .sensoryFeedback(.selection, trigger: searchEnabled)
     }
 
-    // MARK: - Single-Row Capsule Composer
+    // MARK: - Two-Row Composer Card
 
-    private var singleRowCapsule: some View {
-        HStack(alignment: .bottom, spacing: DSSpacing.xs) {
-            plusMenu
+    private var composerCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !draft.attachments.isEmpty {
+                DraftAttachmentsRow(draftKey: draftKey, attachments: draft.attachments)
+                    .padding(.leading, 12)
+                    .padding(.top, 6)
+            }
             inputArea
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            trailingActionButton
+            HStack(spacing: DSSpacing.xs) {
+                capabilityChips
+                Spacer(minLength: 0)
+                plusMenu
+                trailingActionButton
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            .padding(.bottom, 4)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .modifier(ComposerSurfaceModifier(isCenteredWelcome: isCenteredWelcome, isFocused: focused))
+        .modifier(ComposerSurfaceModifier(isFocused: focused))
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: focused)
     }
 
@@ -368,19 +379,14 @@ struct ChatInputBar: View {
                     Label(tr("pasteFromClipboard"), systemImage: "doc.on.clipboard")
                 }
             }
-            Divider()
-            Toggle(isOn: thinkingBinding) {
-                Label(tr("thinkingSwitchShort"), systemImage: "sparkles")
-            }
-            Toggle(isOn: searchBinding) {
-                Label(tr("searchShort"), systemImage: "globe")
-            }
         } label: {
             Image(systemName: "plus")
                 .font(.system(size: buttonIconSize, weight: .medium))
                 .foregroundStyle(voice.state == .idle ? Color.primaryText : Color.tertiaryText)
-                .frame(minWidth: max(44, controlCircleSize + 8), minHeight: controlRowHeight)
-                .contentShape(Circle())
+                .frame(width: controlCircleSize, height: controlCircleSize)
+                .overlay(Circle().stroke(Color.hairline, lineWidth: 0.75))
+                .frame(width: controlHitSize, height: controlHitSize)
+                .contentShape(Rectangle())
         }
         .tint(nil)
         .hoverEffect(.highlight)
@@ -433,7 +439,7 @@ struct ChatInputBar: View {
                 .tint(Color.brand)
                 .focused($focused)
                 .accessibilityIdentifier("composer.textField")
-                .padding(.vertical, 8)
+                .padding(.vertical, 10)
                 .frame(minHeight: controlRowHeight)
                 .submitLabel(.return)
                 .onKeyPress(.return, phases: .down) { press in
@@ -456,8 +462,8 @@ struct ChatInputBar: View {
             handleTrailingAction(mode)
         } label: {
             trailingActionLabel(for: mode)
-                .frame(minWidth: max(44, controlCircleSize + 8), minHeight: controlRowHeight)
-                .contentShape(Circle())
+                .frame(width: controlHitSize, height: controlHitSize)
+                .contentShape(Rectangle())
         }
         .buttonStyle(TactileScaleButtonStyle(scale: 0.92))
         .hoverEffect(.highlight)
@@ -506,6 +512,7 @@ struct ChatInputBar: View {
         ZStack {
             Circle()
                 .fill(circleFill)
+                .overlay(Circle().stroke(mode == .mic ? Color.hairline : Color.clear, lineWidth: 0.75))
                 .frame(width: controlCircleSize, height: controlCircleSize)
             Image(systemName: symbolName)
                 .font(iconFont)
@@ -665,21 +672,16 @@ struct ChatInputBar: View {
     }
 }
 
-// MARK: - Composer Surface & Active Tags
+// MARK: - Composer Surface & Chips
 
 private struct ComposerSurfaceModifier: ViewModifier {
-    var isCenteredWelcome: Bool
     var isFocused: Bool
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        if isCenteredWelcome {
-            content
-                .elevatedSurface(in: shape)
-                .overlay(shape.stroke(isFocused ? Color.brand.opacity(0.35) : Color.clear, lineWidth: 1))
-        } else if !reduceTransparency, #available(iOS 26, *) {
+        let shape = RoundedRectangle(cornerRadius: DSRadius.composer, style: .continuous)
+        if !reduceTransparency, #available(iOS 26, *) {
             content
                 .floatingGlass(in: shape, tint: isFocused ? Color.brand.opacity(0.05) : nil)
         } else {
@@ -690,34 +692,38 @@ private struct ComposerSurfaceModifier: ViewModifier {
     }
 }
 
-/// Compact dismissible capability pill displayed cleanly above the composer only when toggled on.
-private struct ActiveCapabilityTag: View {
+/// Toggle chip for DeepThink / Search: tinted when on, quiet outline when off.
+private struct CapabilityChip: View {
     var title: String
-    var icon: DSIcon
-    var onDismiss: () -> Void
+    var systemImage: String
+    var isOn: Bool
+    var action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        Button(action: onDismiss) {
-            HStack(spacing: 4) {
-                DSIconView(icon: icon, relativeTo: .caption2, size: 11, weight: .semibold)
-                Text(title)
-                    .font(DSFont.caption.weight(.medium))
-                    .lineLimit(1)
-                Image(systemName: "xmark")
-                    .font(.system(size: 9.5, weight: .bold))
+        Button(action: action) {
+            // At accessibility sizes both labels can't fit one row; keep the icon (VoiceOver reads the title).
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: systemImage)
+                } else {
+                    Label(title, systemImage: systemImage)
+                }
             }
-            .foregroundStyle(Color.brandText)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 28)
-            .background(Color.toggleOnFill, in: Capsule())
-            .overlay(Capsule().stroke(Color.toggleOnBorder, lineWidth: 0.75))
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
+                .font(.subheadline.weight(.medium))
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .lineLimit(1)
+                .foregroundStyle(isOn ? Color.brandText : Color.secondaryText)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
+                .background(isOn ? Color.toggleOnFill : Color.clear, in: Capsule())
+                .overlay(Capsule().stroke(isOn ? Color.clear : Color.hairline, lineWidth: 0.75))
+                .contentShape(Capsule())
         }
         .buttonStyle(TactileScaleButtonStyle(scale: 0.96))
         .hoverEffect(.highlight)
-        .padding(.vertical, -8)
-        .accessibilityLabel(tr("disableCapability", ["name": title]))
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -757,7 +763,7 @@ struct CameraPicker: UIViewControllerRepresentable {
     let container = AppContainer.preview(locale: .zhCN, theme: .light)
     ZStack(alignment: .bottom) {
         Color.chatBackground.ignoresSafeArea()
-        ChatInputBar(sessionId: nil, isCenteredWelcome: false)
+        ChatInputBar(sessionId: nil)
             .padding(.bottom, DSSpacing.md)
     }
     .environment(\.appContainer, container)
@@ -774,7 +780,7 @@ struct CameraPicker: UIViewControllerRepresentable {
     }()
     ZStack(alignment: .bottom) {
         Color.chatBackground.ignoresSafeArea()
-        ChatInputBar(sessionId: nil, isCenteredWelcome: false)
+        ChatInputBar(sessionId: nil)
             .padding(.bottom, DSSpacing.md)
     }
     .environment(\.appContainer, container)
@@ -786,24 +792,12 @@ struct CameraPicker: UIViewControllerRepresentable {
     let container = AppContainer.preview(hasAPIKey: false, locale: .zhCN, theme: .light)
     ZStack(alignment: .bottom) {
         Color.chatBackground.ignoresSafeArea()
-        ChatInputBar(sessionId: nil, isCenteredWelcome: false)
+        ChatInputBar(sessionId: nil)
             .padding(.bottom, DSSpacing.md)
     }
     .environment(\.appContainer, container)
     .environment(\.locale, AppLocale.zhCN.foundationLocale)
     .environment(\.dynamicTypeSize, .accessibility3)
-    .preferredColorScheme(.light)
-}
-
-#Preview("ChatInputBar · Centered Welcome") {
-    let container = AppContainer.preview(locale: .zhCN, theme: .light)
-    ZStack {
-        Color.chatBackground.ignoresSafeArea()
-        ChatInputBar(sessionId: nil, isCenteredWelcome: true)
-            .padding(DSSpacing.lg)
-    }
-    .environment(\.appContainer, container)
-    .environment(\.locale, AppLocale.zhCN.foundationLocale)
     .preferredColorScheme(.light)
 }
 #endif

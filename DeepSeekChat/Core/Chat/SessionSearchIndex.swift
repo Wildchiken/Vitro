@@ -240,11 +240,30 @@ actor SessionSearchIndex {
     }
 
     static func makeSnippet(from text: String, terms: [String]) -> String {
-        let normalized = Session.stripMarkdownForPreview(text)
+        let nonEmptyTerms = terms.filter { !$0.isEmpty }
+        let cleaned = Session.stripMarkdownForPreview(text)
+        let rawCollapsed = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+
+        let normalized: String = {
+            if !nonEmptyTerms.isEmpty {
+                let cleanedMatchesAll = nonEmptyTerms.allSatisfy {
+                    cleaned.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                }
+                if !cleanedMatchesAll, !rawCollapsed.isEmpty {
+                    let rawMatchesAny = nonEmptyTerms.contains {
+                        rawCollapsed.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                    }
+                    if rawMatchesAny {
+                        return rawCollapsed
+                    }
+                }
+            }
+            return cleaned.isEmpty ? rawCollapsed : cleaned
+        }()
         guard !normalized.isEmpty else { return "" }
 
         var matchRange: Range<String.Index>?
-        for term in terms where !term.isEmpty {
+        for term in nonEmptyTerms {
             if let range = normalized.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) {
                 if let current = matchRange {
                     if range.lowerBound < current.lowerBound { matchRange = range }
@@ -254,19 +273,73 @@ actor SessionSearchIndex {
             }
         }
 
-        let start: String.Index
+        var start: String.Index
         if let matchRange {
-            start = normalized.index(matchRange.lowerBound, offsetBy: -22, limitedBy: normalized.startIndex)
+            let candidateStart = normalized.index(matchRange.lowerBound, offsetBy: -22, limitedBy: normalized.startIndex)
                 ?? normalized.startIndex
+            start = snapStartToWordBoundary(in: normalized, candidate: candidateStart, upperLimit: matchRange.lowerBound)
         } else {
             start = normalized.startIndex
         }
 
-        let end = normalized.index(start, offsetBy: 92, limitedBy: normalized.endIndex) ?? normalized.endIndex
-        var snippet = String(normalized[start..<end]).trimmingCharacters(in: .whitespaces)
+        let minEnd = matchRange?.upperBound ?? start
+        let rawEnd = normalized.index(start, offsetBy: 92, limitedBy: normalized.endIndex) ?? normalized.endIndex
+        let clampedRawEnd = max(rawEnd, minEnd)
+        let end = Session.snapEndToWordBoundary(in: normalized, candidate: clampedRawEnd, lowerLimit: minEnd)
+
+        let trimSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "·"))
+        var slice = String(normalized[start..<end])
+        if start > normalized.startIndex {
+            slice = trimLeading(slice, charactersIn: trimSet.union(CharacterSet(charactersIn: ".,;:!?) ]")))
+        }
+        if end < normalized.endIndex {
+            slice = trimTrailing(slice, charactersIn: trimSet)
+        }
+        if slice.isEmpty {
+            slice = String(normalized[start..<end]).trimmingCharacters(in: .whitespaces)
+        }
+
+        var snippet = slice
         if start > normalized.startIndex { snippet = "…" + snippet }
         if end < normalized.endIndex { snippet += "…" }
         return snippet
+    }
+
+    private static func snapStartToWordBoundary(in text: String, candidate: String.Index, upperLimit: String.Index) -> String.Index {
+        guard candidate > text.startIndex, candidate < upperLimit else { return candidate }
+        var idx = candidate
+        let maxForward = text.index(candidate, offsetBy: 24, limitedBy: upperLimit) ?? upperLimit
+        let limit = min(maxForward, upperLimit)
+        while idx < limit,
+              Session.isASCIIWordCharacter(text[text.index(before: idx)]),
+              Session.isASCIIWordCharacter(text[idx]) {
+            idx = text.index(after: idx)
+        }
+        while idx < upperLimit,
+              let scalar = text[idx].unicodeScalars.first,
+              CharacterSet.whitespaces.union(CharacterSet(charactersIn: "·.,;:!?)]")).contains(scalar) {
+            idx = text.index(after: idx)
+        }
+        return idx < upperLimit ? idx : candidate
+    }
+
+    private static func trimLeading(_ text: String, charactersIn set: CharacterSet) -> String {
+        var idx = text.startIndex
+        while idx < text.endIndex,
+              text[idx].unicodeScalars.allSatisfy({ set.contains($0) }) {
+            idx = text.index(after: idx)
+        }
+        return String(text[idx...])
+    }
+
+    private static func trimTrailing(_ text: String, charactersIn set: CharacterSet) -> String {
+        var idx = text.endIndex
+        while idx > text.startIndex {
+            let prev = text.index(before: idx)
+            guard text[prev].unicodeScalars.allSatisfy({ set.contains($0) }) else { break }
+            idx = prev
+        }
+        return String(text[..<idx])
     }
 
     static func searchInMemory(sessions: [Session], query: String, limit: Int = 50) -> [SessionSearchHit] {

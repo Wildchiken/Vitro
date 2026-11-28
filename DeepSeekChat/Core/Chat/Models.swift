@@ -279,55 +279,127 @@ struct Session: Codable, Hashable, Identifiable, Sendable {
         guard let rawText else { return nil }
         let cleaned = Self.stripMarkdownForPreview(rawText)
         guard !cleaned.isEmpty else { return nil }
-        if cleaned.count > 120 {
-            let prefix = String(cleaned.prefix(119)).trimmingCharacters(in: .whitespaces)
-            return prefix + "…"
+        return Self.truncateOnWordBoundary(cleaned, maxLength: 120)
+    }
+
+    static func isASCIIWordCharacter(_ ch: Character) -> Bool {
+        guard let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 else { return false }
+        let v = scalar.value
+        return (v >= 0x30 && v <= 0x39) // 0-9
+            || (v >= 0x41 && v <= 0x5A) // A-Z
+            || (v >= 0x61 && v <= 0x7A) // a-z
+            || v == 0x5F                // _
+    }
+
+    static func truncateOnWordBoundary(_ text: String, maxLength: Int) -> String {
+        guard text.count > maxLength, maxLength > 1 else { return text }
+        let hardEnd = text.index(text.startIndex, offsetBy: maxLength - 1)
+        var end = snapEndToWordBoundary(in: text, candidate: hardEnd, lowerLimit: text.startIndex)
+        if end == text.startIndex {
+            end = hardEnd
         }
-        return cleaned
+        var prefix = String(text[..<end]).trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "·")))
+        if prefix.isEmpty {
+            prefix = String(text.prefix(maxLength - 1)).trimmingCharacters(in: .whitespaces)
+        }
+        return prefix + "…"
+    }
+
+    static func snapEndToWordBoundary(in text: String, candidate: String.Index, lowerLimit: String.Index) -> String.Index {
+        guard candidate < text.endIndex, candidate > lowerLimit else { return candidate }
+        var idx = candidate
+        let minAllowed = text.index(candidate, offsetBy: -24, limitedBy: lowerLimit) ?? lowerLimit
+        let floor = max(minAllowed, lowerLimit)
+        while idx > floor,
+              isASCIIWordCharacter(text[text.index(before: idx)]),
+              isASCIIWordCharacter(text[idx]) {
+            idx = text.index(before: idx)
+        }
+        // Only accept if we actually reached a non-word boundary (didn't hit max-backtrack mid-word)
+        if idx > lowerLimit && isASCIIWordCharacter(text[text.index(before: idx)]) && isASCIIWordCharacter(text[idx]) {
+            return candidate
+        }
+        return idx
     }
 
     static func stripMarkdownForPreview(_ raw: String) -> String {
-        var text = raw
-        text = text.replacingOccurrences(of: #"\[citation:\d+\]"#, with: "", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"!?\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
-        text = text.replacingOccurrences(of: #"```[^\n]*"#, with: " ", options: .regularExpression)
-        text = text.replacingOccurrences(
-            of: #"(?m)^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*(?::?-{2,}:?\s*\|?)?\s*$"#,
-            with: " ",
-            options: .regularExpression
-        )
-        text = text.replacingOccurrences(
-            of: #"(?m)^\s{0,3}(?:[-*_]\s*){3,}$"#,
-            with: " ",
-            options: .regularExpression
-        )
-        text = text.replacingOccurrences(of: #"(^|\n)\s{0,3}(#{1,6}\s+|>\s*|[-*+]\s+|\d+\.\s+)"#, with: "$1", options: .regularExpression)
-        text = text.replacingOccurrences(of: "**", with: "")
-        text = text.replacingOccurrences(of: "__", with: "")
-        text = text.replacingOccurrences(of: "~~", with: "")
-        text = text.replacingOccurrences(of: "$$", with: "")
-        text = text.replacingOccurrences(of: "$", with: "")
-        text = text.replacingOccurrences(of: "`", with: "")
-        text = text.replacingOccurrences(of: #"(?<!\*)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)"#, with: "$1", options: .regularExpression)
-        text = text.replacingOccurrences(of: "|", with: " ")
-        var collapsed = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let blocks = MarkdownBlockParser.parse(raw)
+        let isCJK = raw.range(of: #"\p{Han}"#, options: .regularExpression) != nil
+        var segments: [String] = []
+        collectPreviewSegments(from: blocks, isCJK: isCJK, into: &segments)
+        let separator = isCJK ? "·" : " · "
+        return segments.joined(separator: separator)
+    }
 
-        let cjkPunct = "\u{3001}-\u{301F}\u{FF01}-\u{FF0F}\u{FF1A}-\u{FF20}\u{FF3B}-\u{FF40}\u{FF5B}-\u{FF60}"
-        collapsed = collapsed.replacingOccurrences(
-            of: "(?<=[\\p{Han}" + cjkPunct + "]) (?=[\\p{Han}" + cjkPunct + "])",
-            with: "",
-            options: .regularExpression
-        )
-        collapsed = collapsed.replacingOccurrences(
-            of: "(?<=[" + cjkPunct + "]) ",
-            with: "",
-            options: .regularExpression
-        )
-        collapsed = collapsed.replacingOccurrences(
-            of: " (?=[" + cjkPunct + "])",
-            with: "",
-            options: .regularExpression
-        )
+    private static func collectPreviewSegments(from blocks: [MarkdownBlock], isCJK: Bool, into segments: inout [String]) {
+        for block in blocks {
+            switch block {
+            case let .paragraph(raw), let .heading(_, raw):
+                let cleaned = cleanInlineSegment(raw, isCJK: isCJK)
+                if !cleaned.isEmpty {
+                    segments.append(cleaned)
+                }
+            case let .code(_, code, _):
+                let collapsed = code.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                if !collapsed.isEmpty {
+                    segments.append(collapsed)
+                }
+            case let .math(tex, _):
+                let collapsed = tex.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                if !collapsed.isEmpty {
+                    segments.append(collapsed)
+                }
+            case let .quote(inner):
+                collectPreviewSegments(from: inner, isCJK: isCJK, into: &segments)
+            case let .list(_, _, items):
+                for item in items {
+                    collectPreviewSegments(from: item.blocks, isCJK: isCJK, into: &segments)
+                }
+            case let .table(table):
+                for cell in table.header {
+                    let cleaned = cleanInlineSegment(cell, isCJK: isCJK)
+                    if !cleaned.isEmpty { segments.append(cleaned) }
+                }
+                for row in table.rows {
+                    for cell in row {
+                        let cleaned = cleanInlineSegment(cell, isCJK: isCJK)
+                        if !cleaned.isEmpty { segments.append(cleaned) }
+                    }
+                }
+            case .thematicBreak:
+                break
+            }
+        }
+    }
+
+    private static func cleanInlineSegment(_ raw: String, isCJK: Bool) -> String {
+        let inlines = MarkdownInlineParser.parse(raw)
+        let rawPlain = inlines.map { node -> String in
+            switch node {
+            case .softBreak, .hardBreak: " "
+            case .citation: ""
+            default: node.plainText
+            }
+        }.joined()
+        var collapsed = rawPlain.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if isCJK {
+            let cjkPunct = "\u{3001}-\u{301F}\u{FF01}-\u{FF0F}\u{FF1A}-\u{FF20}\u{FF3B}-\u{FF40}\u{FF5B}-\u{FF60}"
+            collapsed = collapsed.replacingOccurrences(
+                of: "(?<=[\\p{Han}" + cjkPunct + "]) (?=[\\p{Han}" + cjkPunct + "])",
+                with: "",
+                options: .regularExpression
+            )
+            collapsed = collapsed.replacingOccurrences(
+                of: "(?<=[" + cjkPunct + "]) ",
+                with: "",
+                options: .regularExpression
+            )
+            collapsed = collapsed.replacingOccurrences(
+                of: " (?=[" + cjkPunct + "])",
+                with: "",
+                options: .regularExpression
+            )
+        }
         return collapsed
     }
 }

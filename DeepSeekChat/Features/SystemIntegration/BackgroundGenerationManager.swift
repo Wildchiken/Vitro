@@ -8,7 +8,9 @@ import UserNotifications
 /// on the user's very first outgoing message (uses `.provisional` quiet delivery first, plus an
 /// contextual in-app primer only after leaving during an active generation).
 @MainActor
-final class BackgroundGenerationManager: NSObject, BackgroundGenerationCoordinating, UNUserNotificationCenterDelegate {
+final class BackgroundGenerationManager: NSObject, BackgroundGenerationCoordinating, GenerationNotificationControlling, UNUserNotificationCenterDelegate {
+    /// Process-wide instance (one `UIApplication` background task and notification delegate).
+    /// Only `AppContainer` should reference it; views use `container.notifications`.
     static let shared = BackgroundGenerationManager()
 
     private static let didShowPrimerKey = "chat-demo:did-show-notification-primer"
@@ -77,27 +79,21 @@ final class BackgroundGenerationManager: NSObject, BackgroundGenerationCoordinat
         primerPolicy.markLeftDuringGeneration(hasActiveGeneration: hasActiveGeneration)
     }
 
-    func handleForegroundReturn(for window: WindowSessionController) {
+    func shouldShowPrimerOnForegroundReturn() async -> Bool {
         guard !ProcessInfo.processInfo.arguments.contains("-previewMode"),
               primerPolicy.leftDuringGeneration,
               !primerPolicy.didShowPrimer else {
-            return
+            return false
         }
-        Task { [weak self, weak window] in
-            let status = await self?.currentAuthorizationStatus() ?? .notDetermined
-            let needsUpgrade = (status == .provisional || status == .notDetermined)
-            await MainActor.run {
-                guard let self, let window else { return }
-                if self.primerPolicy.evaluateForegroundReturn(needsPermissionUpgrade: needsUpgrade) {
-                    UserDefaults.standard.set(true, forKey: Self.didShowPrimerKey)
-                    window.router.showNotificationPrimer = true
-                }
-            }
-        }
+        let status = await currentAuthorizationStatus()
+        let needsUpgrade = (status == .provisional || status == .notDetermined)
+        guard primerPolicy.evaluateForegroundReturn(needsPermissionUpgrade: needsUpgrade) else { return false }
+        UserDefaults.standard.set(true, forKey: Self.didShowPrimerKey)
+        return true
     }
 
     @discardableResult
-    func requestProminentAuthorization() async -> UNAuthorizationStatus {
+    func requestProminentAuthorization() async -> GenerationNotificationAuthorization {
         guard !ProcessInfo.processInfo.arguments.contains("-previewMode") else {
             return .authorized
         }
@@ -110,14 +106,24 @@ final class BackgroundGenerationManager: NSObject, BackgroundGenerationCoordinat
             return .denied
         }
         _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
-        return await center.notificationSettings().authorizationStatus
+        return Self.map(await center.notificationSettings().authorizationStatus)
     }
 
-    func currentAuthorizationStatus() async -> UNAuthorizationStatus {
+    func currentAuthorizationStatus() async -> GenerationNotificationAuthorization {
         guard !ProcessInfo.processInfo.arguments.contains("-previewMode") else {
             return .provisional
         }
-        return await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        return Self.map(await UNUserNotificationCenter.current().notificationSettings().authorizationStatus)
+    }
+
+    private static func map(_ status: UNAuthorizationStatus) -> GenerationNotificationAuthorization {
+        switch status {
+        case .authorized: .authorized
+        case .provisional, .ephemeral: .provisional
+        case .denied: .denied
+        case .notDetermined: .notDetermined
+        @unknown default: .notDetermined
+        }
     }
 
     func notifyGenerationCompleted(sessionId: String, sessionTitle: String, preview: String) {

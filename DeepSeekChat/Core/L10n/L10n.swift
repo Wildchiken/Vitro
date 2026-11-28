@@ -14,6 +14,16 @@ enum AppLocale: String, CaseIterable, Codable, Sendable, Identifiable {
         let preferred = Locale.preferredLanguages.first?.lowercased() ?? "zh"
         return preferred.hasPrefix("zh") ? .zhCN : .enUS
     }
+
+    /// Language iOS picked for this app: honours Settings › Apps › Vitro › Language
+    /// (the bundle ships `en.lproj` and `zh-Hans.lproj`), falling back to the device language.
+    static var current: AppLocale {
+        if let localization = Bundle.main.preferredLocalizations.first,
+           Bundle.main.localizations.contains(where: { $0.hasPrefix("zh") }) {
+            return localization.lowercased().hasPrefix("zh") ? .zhCN : .enUS
+        }
+        return systemDefault
+    }
 }
 
 /// A translatable message that can be stored and rendered later in the current language
@@ -30,8 +40,7 @@ struct LocalMessage: Codable, Hashable, Sendable {
     @MainActor var text: String { L10n.t(key, params ?? [:]) }
 }
 
-/// String lookup. Tables are plain dictionaries so the app can switch language at runtime,
-/// independent of the system language — exactly like the web demo.
+/// String lookup from in-code dictionaries. The language itself comes from iOS (`AppLocale.current`).
 enum L10n {
     /// Lookup order: iOS app strings, feature-module strings, then the strings ported from the web.
     private static let zhTables: [[String: String]] = [appZh, markdownZh, historyZh, speechZh, baseZh]

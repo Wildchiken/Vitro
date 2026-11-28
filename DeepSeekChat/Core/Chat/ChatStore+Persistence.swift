@@ -78,19 +78,19 @@ extension ChatStore {
             }
         }
 
-        let wasStreaming = (activeStreams[id] != nil || streamTasks[id] != nil || liveReplyProviders[id] != nil)
+        let wasStreaming = (activeStreams[id] != nil || streams.hasLiveWork(id))
         let cachedSession = mergedSession(id).map { Self.settleInterrupted($0) }
         let summary = cachedSession?.summary ?? sessions[index]
         let savedPendingFiles = pendingFiles[id]
-        let wasActive = (activeId == id)
+        let wasActive = (lastActiveSessionId == id)
         let wasUnsaved = unsaved.contains(id) || wasStreaming
         let epoch = historyEpoch
 
         if wasActive { readAloud.stop() }
         backgroundCoordinator.endGeneration(sessionId: id)
-        if let task = streamTasks.removeValue(forKey: id) {
+        if let task = streams.tasks.removeValue(forKey: id) {
             task.cancel()
-            cancellingStreams[id] = task
+            streams.cancelling[id] = task
         }
         loads[id]?.cancel()
         loads[id] = nil
@@ -150,7 +150,7 @@ extension ChatStore {
             }
         }
         if pending.wasActive {
-            activeId = pending.id
+            setLastActiveFallback(pending.id)
             ensureLoaded(pending.id)
         }
         pending.onUndo?()
@@ -179,8 +179,8 @@ extension ChatStore {
         deleting.insert(id)
         defer { deleting.remove(id) }
 
-        await cancellingStreams.removeValue(forKey: id)?.value
-        await streamTasks[id]?.value
+        await streams.cancelling.removeValue(forKey: id)?.value
+        await streams.tasks[id]?.value
         await saveChains[id]?.value
         guard pending.epoch == historyEpoch else { return }
 
@@ -215,10 +215,10 @@ extension ChatStore {
             deleting.remove(id)
             if sessionCache[id] != nil { persist(id) }
         }
-        if activeId == id { readAloud.stop() }
-        streamTasks[id]?.cancel()
-        await cancellingStreams.removeValue(forKey: id)?.value
-        await streamTasks[id]?.value
+        if lastActiveSessionId == id { readAloud.stop() }
+        streams.tasks[id]?.cancel()
+        await streams.cancelling.removeValue(forKey: id)?.value
+        await streams.tasks[id]?.value
         await saveChains[id]?.value
         guard epoch == historyEpoch else { return false }
         do {
@@ -239,12 +239,12 @@ extension ChatStore {
         defer {
             setImportingHistory(false)
             retrySave()
-            if let activeId { ensureLoaded(activeId) }
+            if let id = lastActiveSessionId { ensureLoaded(id) }
         }
         readAloud.stop()
         await flushPendingDelete()
-        for task in streamTasks.values { task.cancel() }
-        for task in streamTasks.values { await task.value }
+        for task in streams.tasks.values { task.cancel() }
+        for task in streams.tasks.values { await task.value }
         for task in saveChains.values { await task.value }
         historyEpoch += 1
         let summaries = try await repository.replaceAll(sessions: newSessions, files: files)

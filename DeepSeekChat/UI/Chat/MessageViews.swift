@@ -66,7 +66,7 @@ struct MessageActionButton: View {
 
     var body: some View {
         Button(action: action) {
-            DSIconView(icon: icon, relativeTo: .footnote, size: 12.5, weight: .regular)
+            DSIconView(icon: icon, relativeTo: .body, size: 15, weight: .regular)
                 .foregroundStyle(active ? Color.brandText : (disabled ? Color.tertiaryText : Color.secondaryText))
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -98,7 +98,8 @@ struct CopyActionButton: View {
             }
         } label: {
             Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                .font(DSFont.meta)
+                .font(.body)
+                .imageScale(.small)
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(copied ? Color.brandText : Color.secondaryText)
                 .frame(minWidth: 44, minHeight: 44)
@@ -156,7 +157,7 @@ struct UserMessageView: View, Equatable {
                     .environment(\.messageEditMenuActions, userEditActions())
                     .padding(.horizontal, DSSpacing.lg - 1)
                     .padding(.vertical, DSSpacing.sm + 2)
-                    .background(Color.userBubble, in: RoundedRectangle(cornerRadius: DSRadius.lg, style: .continuous))
+                    .background(Color.userBubble, in: RoundedRectangle(cornerRadius: DSRadius.bubble, style: .continuous))
                     .modifier(MatchedBubbleModifier(id: "userBubble", namespace: bubbleNS, active: !reduceMotion))
                 }
             }
@@ -264,9 +265,9 @@ struct UserMessageView: View, Equatable {
             }
         }
         .padding(DSSpacing.md + 2)
-        .background(Color.userBubble, in: RoundedRectangle(cornerRadius: DSRadius.lg, style: .continuous))
+        .background(Color.userBubble, in: RoundedRectangle(cornerRadius: DSRadius.bubble, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: DSRadius.lg, style: .continuous)
+            RoundedRectangle(cornerRadius: DSRadius.bubble, style: .continuous)
                 .stroke(editorFocused ? Color.brand.opacity(0.35) : Color.hairline, lineWidth: 1)
         )
         .modifier(MatchedBubbleModifier(id: "userBubble", namespace: bubbleNS, active: !reduceMotion))
@@ -415,7 +416,7 @@ struct AssistantMessageView: View, Equatable {
 
     private var interruptedBanner: some View {
         let canContinue = isLast && ReplyLogic.canContinue(message)
-        let cardShape = RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
+        let cardShape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
         return HStack(spacing: DSSpacing.sm) {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(DSFont.rowTitle)
@@ -522,6 +523,8 @@ struct AssistantMessageView: View, Equatable {
         let hasTrailingPills = !searchResults.isEmpty || showInlineContinue
         let isAccessibilitySize = dynamicTypeSize >= .accessibility1
 
+        // Only the latest reply keeps its actions on screen; earlier replies get the same
+        // copy / read aloud / regenerate items from the long-press text menu (design spec).
         let leadingButtons = HStack(spacing: isAccessibilitySize ? -2 : -10) {
             if showFullControls {
                 if !copyText.isEmpty {
@@ -539,7 +542,6 @@ struct AssistantMessageView: View, Equatable {
                         retryWithAnotherModelItems()
                     }
                 }
-            }
             Menu {
                 if !copyText.isEmpty {
                     Button {
@@ -587,8 +589,8 @@ struct AssistantMessageView: View, Equatable {
                     }
                 }
             } label: {
-                DSIconView(icon: .ellipsis, relativeTo: .footnote, size: 12, weight: .regular)
-                    .foregroundStyle(Color.secondaryText.opacity(showFullControls ? 1 : 0.78))
+                DSIconView(icon: .ellipsis, relativeTo: .body, size: 15, weight: .regular)
+                    .foregroundStyle(Color.secondaryText)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -597,14 +599,18 @@ struct AssistantMessageView: View, Equatable {
             .hoverEffect(.highlight)
             .accessibilityLabel(tr("moreActions"))
             .accessibilityIdentifier("assistant.moreMenu.\(message.id)")
-
-            BranchSwitcher(versions: versions, disabled: busy) { id in
-                container.chatStore.selectVersion(sessionId, messageId: id)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
-        .padding(.leading, showFullControls ? (isAccessibilitySize ? -6 : -14) : -12)
+        .padding(.leading, isAccessibilitySize ? -6 : -14)
         .padding(.vertical, -5)
+
+        let switcher = BranchSwitcher(versions: versions, disabled: busy) { id in
+            container.chatStore.selectVersion(sessionId, messageId: id)
+        }
+        .fixedSize()
+        .padding(.vertical, -5)
+        let hasSwitcher = (versions?.count ?? 0) > 1
 
         let trailingPills = Group {
             if hasTrailingPills {
@@ -655,19 +661,28 @@ struct AssistantMessageView: View, Equatable {
             }
         }
 
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: DSSpacing.sm) {
-                leadingButtons
-                if hasTrailingPills {
-                    Spacer(minLength: DSSpacing.xxs)
-                    trailingPills
+        Group {
+            if showFullControls || hasTrailingPills || hasSwitcher {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: DSSpacing.sm) {
+                        leadingButtons
+                        Spacer(minLength: DSSpacing.xxs)
+                        trailingPills
+                        if hasSwitcher { switcher }
+                    }
+                    VStack(alignment: .leading, spacing: DSSpacing.xs) {
+                        leadingButtons
+                        HStack(spacing: DSSpacing.sm) {
+                            trailingPills
+                            Spacer(minLength: 0)
+                            if hasSwitcher { switcher }
+                        }
+                    }
                 }
             }
-            VStack(alignment: .leading, spacing: DSSpacing.xs) {
-                leadingButtons
-                trailingPills
-            }
         }
+        // Icons scale with body text; past accessibility1 they would outgrow their 44 pt targets and overlap.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: showFullControls)
     }
 }
@@ -691,7 +706,7 @@ private struct ReadAloudActionButton: View {
                 } else if reading {
                     ReadingBarsView(mode: .loading)
                 } else {
-                    DSIconView(icon: .speaker, relativeTo: .footnote, size: 12.5, weight: .regular)
+                    DSIconView(icon: .speaker, relativeTo: .body, size: 15, weight: .regular)
                         .foregroundStyle(Color.secondaryText)
                 }
             }
@@ -720,6 +735,9 @@ private struct MessageInfoSheet: View {
                         LabeledContent(tr("tokensCached"), value: "\(usage.cacheReadInputTokens)")
                     }
                     LabeledContent(tr("tokensOutput"), value: "\(usage.outputTokens)")
+                    if let safetyTokens = usage.outputTokensDetails?.safetyTokens, safetyTokens > 0 {
+                        LabeledContent(tr("tokensSafety"), value: "\(safetyTokens)")
+                    }
                 }
             }
             .navigationTitle(tr("messageInfo"))

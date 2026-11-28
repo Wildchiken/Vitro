@@ -1,3 +1,4 @@
+import Darwin
 import UIKit
 import XCTest
 
@@ -28,35 +29,54 @@ final class DeepSeekChatUITests: XCTestCase {
             : app.textFields["composer.textField"]
         XCTAssertTrue(composer.waitForExistence(timeout: 3))
 
-        let thinkingTag = app.buttons["composer.tag.thinking"]
-        XCTAssertFalse(thinkingTag.exists)
+        // DeepThink / Search are always-visible chips; tapping toggles their selected state.
+        let thinkingChip = app.buttons["composer.chip.thinking"]
+        let searchChip = app.buttons["composer.chip.search"]
+        XCTAssertTrue(thinkingChip.waitForExistence(timeout: 3))
+        XCTAssertTrue(searchChip.exists)
+        XCTAssertFalse(thinkingChip.isSelected)
+        XCTAssertFalse(searchChip.isSelected)
+        XCTAssertTrue(app.buttons["composer.plusMenu"].exists)
 
-        let plusMenu = app.buttons["composer.plusMenu"]
-        XCTAssertTrue(plusMenu.exists)
-        plusMenu.tap()
+        thinkingChip.tap()
+        XCTAssertTrue(waitForSelected(thinkingChip, true))
+        thinkingChip.tap()
+        XCTAssertTrue(waitForSelected(thinkingChip, false))
+        searchChip.tap()
+        XCTAssertTrue(waitForSelected(searchChip, true))
 
-        let deepThinkOption = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "深度思考")).firstMatch
-        XCTAssertTrue(deepThinkOption.waitForExistence(timeout: 3))
-        deepThinkOption.tap()
-        XCTAssertTrue(thinkingTag.waitForExistence(timeout: 3))
-
-        thinkingTag.tap()
-        let tagGone = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: thinkingTag
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [tagGone], timeout: 3), .completed)
-
-        plusMenu.tap()
-        let searchOption = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "智能搜索")).firstMatch
-        XCTAssertTrue(searchOption.waitForExistence(timeout: 3))
-        searchOption.tap()
-        XCTAssertTrue(app.buttons["composer.tag.search"].waitForExistence(timeout: 3))
+        // Long-press DeepThink offers the thinking-effort picker.
+        thinkingChip.press(forDuration: 1.0)
+        let maxEffort = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "最高")).firstMatch
+        XCTAssertTrue(maxEffort.waitForExistence(timeout: 3))
+        maxEffort.tap()
 
         newChatButton.tap()
         XCTAssertTrue(modelMenu.waitForExistence(timeout: 4))
-        let exampleCard = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "用通俗的语言解释量子纠缠")).firstMatch
-        XCTAssertTrue(exampleCard.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["welcome.greeting"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["composer.chip.thinking"].exists, "Welcome keeps the same composer card as the chat")
+    }
+
+    /// True when `window`'s navigation bar is titled with a chat containing `title`.
+    private func shows(_ window: XCUIElement, _ title: String) -> Bool {
+        window.navigationBars.matching(NSPredicate(format: "identifier CONTAINS %@", title)).firstMatch.waitForExistence(timeout: 3)
+    }
+
+    private func waitForSelected(_ element: XCUIElement, _ selected: Bool, timeout: TimeInterval = 3) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "isSelected == %@", NSNumber(value: selected)),
+            object: element
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    @discardableResult
+    private func waitForValue(of element: XCUIElement, containing text: String, timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value CONTAINS %@", text),
+            object: element
+        )
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
     func testDrawerFullTextSearchAndSelect() throws {
@@ -65,6 +85,12 @@ final class DeepSeekChatUITests: XCTestCase {
 
         let header = app.staticTexts["搜索结果 (1)"]
         XCTAssertTrue(header.waitForExistence(timeout: 6))
+        // Drawer has no title bar: search field and new chat share the top row.
+        let searchField = app.textFields["sidebar.searchField"]
+        XCTAssertTrue(searchField.exists)
+        XCTAssertTrue(app.buttons["sidebar.newChatButton"].isHittable)
+        XCTAssertLessThan(abs(searchField.frame.midY - app.buttons["sidebar.newChatButton"].frame.midY), 4)
+        XCTAssertFalse(app.navigationBars["Vitro"].exists)
 
         let matchedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "质能等价")).firstMatch
         XCTAssertTrue(matchedRow.waitForExistence(timeout: 4))
@@ -81,20 +107,26 @@ final class DeepSeekChatUITests: XCTestCase {
         let settingsNav = app.navigationBars["设置"]
         XCTAssertTrue(settingsNav.waitForExistence(timeout: 6))
 
-        // First level shows all 5 iOS Settings categories cleanly.
-        XCTAssertTrue(app.buttons["settings.category.general"].waitForExistence(timeout: 3))
+        // Root is grouped by purpose: 对话 / 显示 / 账户与数据, then 关于.
         let modelCategory = app.buttons["settings.category.modelAndChat"]
-        XCTAssertTrue(modelCategory.exists)
+        XCTAssertTrue(modelCategory.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["对话"].exists)
+        XCTAssertTrue(app.staticTexts["显示"].exists)
+        XCTAssertTrue(app.buttons["settings.themePicker"].exists, "Appearance is a menu picker row")
+        XCTAssertTrue(app.buttons["settings.category.general"].exists)
         XCTAssertTrue(app.buttons["settings.category.accountAndAPI"].exists)
         XCTAssertTrue(app.buttons["settings.category.dataAndPrivacy"].exists)
         XCTAssertTrue(app.buttons["settings.category.about"].exists)
 
-        // Second level -> Model & Chat -> System Prompt
+        // Default model pushes a model-only list.
         modelCategory.tap()
-        let modelChatNav = app.navigationBars["模型与对话"]
-        XCTAssertTrue(modelChatNav.waitForExistence(timeout: 4))
+        let modelNav = app.navigationBars["默认模型"]
+        XCTAssertTrue(modelNav.waitForExistence(timeout: 4))
+        modelNav.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(settingsNav.waitForExistence(timeout: 4))
 
-        let systemPromptRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "系统提示词")).firstMatch
+        // System prompt is a first-level row in 对话.
+        let systemPromptRow = app.buttons["settings.root.systemPrompt"]
         XCTAssertTrue(systemPromptRow.waitForExistence(timeout: 4))
         systemPromptRow.tap()
 
@@ -104,8 +136,6 @@ final class DeepSeekChatUITests: XCTestCase {
         concisePreset.tap()
 
         app.navigationBars["系统提示词"].buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(modelChatNav.waitForExistence(timeout: 4))
-        modelChatNav.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(settingsNav.waitForExistence(timeout: 4))
 
         let doneButton = settingsNav.buttons["完成"]
@@ -145,10 +175,11 @@ final class DeepSeekChatUITests: XCTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone reply action menu test")
         let legacyApp = launchApp(extraArgs: ["-previewTheme", "light", "-previewSessionIndex", "3"])
 
-        let thinkingTag = legacyApp.buttons["composer.tag.thinking"]
-        let searchTag = legacyApp.buttons["composer.tag.search"]
-        XCTAssertTrue(thinkingTag.waitForExistence(timeout: 6))
-        XCTAssertTrue(searchTag.waitForExistence(timeout: 4))
+        let thinkingChip = legacyApp.buttons["composer.chip.thinking"]
+        let searchChip = legacyApp.buttons["composer.chip.search"]
+        XCTAssertTrue(thinkingChip.waitForExistence(timeout: 6))
+        XCTAssertTrue(waitForSelected(thinkingChip, true), "Legacy session keeps DeepThink on")
+        XCTAssertTrue(waitForSelected(searchChip, true), "Legacy session keeps Search on")
 
         let legacyMore = legacyApp.buttons["assistant.moreMenu.legacy-a1"]
         XCTAssertTrue(legacyMore.waitForExistence(timeout: 4))
@@ -158,9 +189,11 @@ final class DeepSeekChatUITests: XCTestCase {
         legacyApp.terminate()
 
         let historyApp = launchApp(extraArgs: ["-previewTheme", "light", "-previewSessionIndex", "1"])
-        let historicalMore = historyApp.buttons["assistant.moreMenu.p2-a1"]
-        XCTAssertTrue(historicalMore.waitForExistence(timeout: 6))
-        historicalMore.tap()
+        // Only the latest reply keeps its action row; earlier replies use the long-press text menu.
+        let latestMore = historyApp.buttons["assistant.moreMenu.p2-a2"]
+        XCTAssertTrue(latestMore.waitForExistence(timeout: 6))
+        XCTAssertFalse(historyApp.buttons["assistant.moreMenu.p2-a1"].exists)
+        latestMore.tap()
         XCTAssertTrue(historyApp.buttons.matching(NSPredicate(format: "label CONTAINS %@", "复制整条回复")).firstMatch.waitForExistence(timeout: 3))
         XCTAssertTrue(historyApp.buttons.matching(NSPredicate(format: "label CONTAINS %@", "重新生成")).firstMatch.exists)
     }
@@ -204,20 +237,11 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertTrue(modelMenu.waitForExistence(timeout: 6))
         XCTAssertTrue(app.staticTexts["Flash"].exists, "AX3 welcome nav title should display short model name 'Flash'")
 
-        let cardKeys = ["examplePrompt1", "examplePrompt2", "examplePrompt3", "examplePrompt4"]
-        var previousKey: String?
-        for key in cardKeys {
-            let card = app.buttons["welcome.exampleCard.\(key)"]
-            for _ in 0..<2 where !card.exists || !card.isHittable {
-                app.scrollViews.firstMatch.swipeUp()
-            }
-            XCTAssertTrue(card.waitForExistence(timeout: 3))
-            if let previousKey {
-                let prev = app.buttons["welcome.exampleCard.\(previousKey)"]
-                XCTAssertGreaterThan(card.frame.minY, prev.frame.minY, "AX3 example cards must stack in a single vertical column")
-            }
-            previousKey = key
-        }
+        // Welcome is just the mark and one greeting; at AX3 it must still be fully visible.
+        let greeting = app.staticTexts["welcome.greeting"]
+        XCTAssertTrue(greeting.waitForExistence(timeout: 3))
+        XCTAssertTrue(greeting.isHittable)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "welcome.exampleCard")).firstMatch.exists)
 
         let caveat = app.staticTexts["内容由 AI 生成，请仔细甄别"]
         for _ in 0..<2 where !caveat.exists || !caveat.isHittable {
@@ -250,31 +274,30 @@ final class DeepSeekChatUITests: XCTestCase {
         let win1 = app.windows.element(boundBy: 0)
         let win2 = app.windows.element(boundBy: 1)
 
-        // Identify front window ("Liquid Glass 层级规范与限流测试") vs background window ("质能等价与 Swift Actor 缓存设计") via navigation bar modelMenu.
+        // Identify front window ("Liquid Glass 层级规范与限流测试") vs background window ("质能等价与 Swift Actor 缓存设计")
+        // by each window's navigation title (the top bar itself only shows the model).
         let win1Menu = win1.buttons["chat.modelMenu"].firstMatch
         let win2Menu = win2.buttons["chat.modelMenu"].firstMatch
         XCTAssertTrue(win1Menu.waitForExistence(timeout: 5))
         XCTAssertTrue(win2Menu.waitForExistence(timeout: 5))
 
-        let frontIsWin1 = win1Menu.label.contains("Liquid Glass")
+        let frontIsWin1 = shows(win1, "Liquid Glass")
         let frontWindow = frontIsWin1 ? win1 : win2
         let otherWindow = frontIsWin1 ? win2 : win1
-        let frontMenu = frontWindow.buttons["chat.modelMenu"].firstMatch
-        let otherMenu = otherWindow.buttons["chat.modelMenu"].firstMatch
 
-        XCTAssertTrue(frontMenu.label.contains("Liquid Glass"))
-        XCTAssertTrue(otherMenu.label.contains("质能等价"))
+        XCTAssertTrue(shows(frontWindow, "Liquid Glass"))
+        XCTAssertTrue(shows(otherWindow, "质能等价"))
 
         // 2. Switch conversation inside front window -> background window must stay on "质能等价..."
         let tokyoRow = frontWindow.staticTexts["东京与京都五日行程规划"].firstMatch
         XCTAssertTrue(tokyoRow.waitForExistence(timeout: 4))
         tokyoRow.tap()
         let switchedToTokyo = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "东京与京都"),
-            object: frontMenu
+            predicate: NSPredicate(format: "exists == true"),
+            object: frontWindow.navigationBars.matching(NSPredicate(format: "identifier CONTAINS %@", "东京与京都")).firstMatch
         )
         XCTAssertEqual(XCTWaiter.wait(for: [switchedToTokyo], timeout: 5), .completed)
-        XCTAssertTrue(otherMenu.label.contains("质能等价"))
+        XCTAssertTrue(shows(otherWindow, "质能等价"))
 
         // 3. Open Settings in front window -> only ONE Settings sheet appears, other window unaffected
         let settingsBtn = frontWindow.buttons["sidebar.settingsButton"].firstMatch
@@ -284,7 +307,7 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertTrue(settingsNav.waitForExistence(timeout: 4))
         XCTAssertEqual(app.navigationBars.matching(identifier: "设置").count, 1)
         XCTAssertFalse(otherWindow.navigationBars["设置"].exists)
-        XCTAssertTrue(otherMenu.label.contains("质能等价"))
+        XCTAssertTrue(shows(otherWindow, "质能等价"))
         settingsNav.buttons["完成"].tap()
 
         let settingsDismissed = XCTNSPredicateExpectation(
@@ -325,7 +348,7 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertTrue(deletedToastQuery.firstMatch.exists || deletedToastQuery.firstMatch.waitForExistence(timeout: 4))
         XCTAssertEqual(deletedToastQuery.count, 1)
         XCTAssertEqual(otherWindow.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "已删除对话")).count, 0)
-        XCTAssertTrue(otherMenu.label.contains("质能等价"))
+        XCTAssertTrue(shows(otherWindow, "质能等价"))
     }
 
     func testIPhoneExternalDeepLinkPreservesExistingDraft() throws {
@@ -381,21 +404,24 @@ final class DeepSeekChatUITests: XCTestCase {
         // 1. Move Window 1 to New Chat and enter its own unsent draft.
         let winA = app.windows.element(boundBy: 0)
         XCTAssertTrue(winA.waitForExistence(timeout: 8))
+        // iPad has a single new-chat button, in the detail toolbar.
         let newChatA = winA.buttons["chat.newChatButton"].firstMatch
-        if newChatA.waitForExistence(timeout: 4), newChatA.isHittable {
-            newChatA.tap()
-        } else {
-            let sidebarNewA = winA.buttons["sidebar.newChatButton"].firstMatch
-            if sidebarNewA.waitForExistence(timeout: 4), sidebarNewA.isHittable {
-                sidebarNewA.tap()
-            }
-        }
+        XCTAssertTrue(newChatA.waitForExistence(timeout: 4))
+        XCTAssertFalse(winA.buttons["sidebar.newChatButton"].exists)
+        newChatA.tap()
 
         let composerA = composerField(in: winA)
         XCTAssertTrue(composerA.waitForExistence(timeout: 6))
         composerA.tap()
         composerA.typeText("AlphaWindowDraft")
-        XCTAssertTrue(((composerA.value as? String) ?? "").contains("AlphaWindowDraft"))
+        // SwiftUI publishes the field value asynchronously, and the first keystrokes can be lost while the
+        // iPad keyboard is still attaching; wait for the value and retype once if it never arrived.
+        if !waitForValue(of: composerA, containing: "AlphaWindowDraft", timeout: 3) {
+            composerA.tap()
+            composerA.typeText("AlphaWindowDraft")
+        }
+        XCTAssertTrue(waitForValue(of: composerA, containing: "AlphaWindowDraft", timeout: 3),
+                      "Composer value: \((composerA.value as? String) ?? "nil")")
 
         // Dismiss keyboard cleanly before opening a second window from the sidebar.
         winA.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.18)).tap()
@@ -418,8 +444,7 @@ final class DeepSeekChatUITests: XCTestCase {
         let allWindows = (0..<app.windows.count).map { app.windows.element(boundBy: $0) }
         guard let window1 = allWindows.first(where: { ((composerField(in: $0).value as? String) ?? "").contains("AlphaWindowDraft") }),
               let window2 = allWindows.first(where: {
-                  $0.buttons["chat.modelMenu"].firstMatch.exists
-                      && $0.buttons["chat.modelMenu"].firstMatch.label.contains("CAP 定理")
+                  shows($0, "CAP 定理")
               }) else {
             XCTFail("Expected both Window 1 (AlphaWindowDraft) and newly opened Window 2 (CAP 定理)")
             return
@@ -427,13 +452,8 @@ final class DeepSeekChatUITests: XCTestCase {
 
         // 3. Switch frontmost Window 2 to New Chat as well -> both windows are now on New Chat.
         let newChat2 = window2.buttons["chat.newChatButton"].firstMatch
-        if newChat2.waitForExistence(timeout: 4), newChat2.isHittable {
-            newChat2.tap()
-        } else {
-            let sidebarNew2 = window2.buttons["sidebar.newChatButton"].firstMatch
-            XCTAssertTrue(sidebarNew2.waitForExistence(timeout: 4))
-            sidebarNew2.tap()
-        }
+        XCTAssertTrue(newChat2.waitForExistence(timeout: 4))
+        newChat2.tap()
 
         let composer1 = composerField(in: window1)
         let composer2 = composerField(in: window2)
@@ -448,6 +468,11 @@ final class DeepSeekChatUITests: XCTestCase {
         // 4. Type an independent draft in frontmost Window 2 -> Window 1 stays untouched.
         composer2.tap()
         composer2.typeText("BetaWindowDraft")
+        if !waitForValue(of: composer2, containing: "BetaWindowDraft", timeout: 3) {
+            composer2.tap()
+            composer2.typeText("BetaWindowDraft")
+        }
+        waitForValue(of: composer2, containing: "BetaWindowDraft", timeout: 3)
 
         let val1AfterType2 = (composer1.value as? String) ?? ""
         let val2AfterType2 = (composer2.value as? String) ?? ""
@@ -489,5 +514,174 @@ final class DeepSeekChatUITests: XCTestCase {
         let counter = app.staticTexts["debug.remoteImageRequestCount"].firstMatch
         XCTAssertTrue(counter.waitForExistence(timeout: 4))
         XCTAssertEqual(counter.label, "remoteImageRequests=0")
+    }
+
+    func testMermaidAndKaTeXStrictCSPBlocksNetworkInWKWebView() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone live WKWebView CSP + loopback listener verification")
+
+        let server = try LoopbackHTTPProbeServer()
+        defer { server.stop() }
+
+        let app = launchApp(extraArgs: ["-previewLocale", "en-US", "-previewTheme", "light", "-previewWebSecurityPort", "\(server.port)"])
+
+        let resultLabel = app.staticTexts["webSecurityAudit.result"].firstMatch
+        XCTAssertTrue(resultLabel.waitForExistence(timeout: 10))
+
+        let completed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label BEGINSWITH %@", "DONE|"),
+            object: resultLabel
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 30), .completed,
+                       "Audit harness did not finish cleanly; status=\(resultLabel.label)")
+
+        let status = resultLabel.label
+        let paths = server.receivedPaths
+
+        // 1. Control WebView (unprotected) MUST hit the local listener to prove the trap actually listens for WKWebView requests.
+        XCTAssertTrue(paths.contains("/control-probe.png"),
+                      "Unprotected control WKWebView did not reach local listener; received=\(paths), status=\(status)")
+        XCTAssertTrue(status.contains("control=1"), "Unprotected control image must actually load in WKWebView: \(status)")
+
+        // 2. ALL Mermaid attack vectors (<img/src=...>, @{ img: ... }, themeCSS, inline background-image, @import)
+        //    across streaming, inline, fullscreen, and PDF/HTML export must emit ZERO requests.
+        let nonControlRequests = paths.filter { $0 != "/control-probe.png" }
+        XCTAssertTrue(nonControlRequests.isEmpty,
+                      "Mermaid / KaTeX / Export leaked unexpected HTTP requests: \(nonControlRequests)")
+
+        // 3. Normal Mermaid flowchart, sequence diagram, broken-diagram source fallback, KaTeX + fonts, and export must all succeed.
+        XCTAssertTrue(status.contains("flowchart=1"), "Mermaid flowchart failed under CSP: \(status)")
+        XCTAssertTrue(status.contains("sequence=1"), "Mermaid sequence diagram failed under CSP: \(status)")
+        XCTAssertTrue(status.contains("fallback=1"), "Broken Mermaid must fall back to source view: \(status)")
+        XCTAssertTrue(app.descendants(matching: .any)["mermaid.sourceFallback"].firstMatch.exists,
+                      "Broken Mermaid source fallback element must be visible")
+        XCTAssertTrue(status.contains("katex=1"), "KaTeX snapshot + bundled fonts failed under CSP: \(status)")
+        XCTAssertTrue(status.contains("export=1"), "Export HTML / PDF audit failed: \(status)")
+    }
+}
+
+private final class LoopbackHTTPProbeServer: @unchecked Sendable {
+    let port: UInt16
+    private let listenFD: Int32
+    private let lock = NSLock()
+    private var running = true
+    private var paths: [String] = []
+    private let queue = DispatchQueue(label: "vitro.uitest.http-probe", attributes: .concurrent)
+
+    var receivedPaths: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return paths
+    }
+
+    init() throws {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        var yes: Int32 = 1
+        Darwin.setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+        let bindResult = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindResult == 0, Darwin.listen(fd, 16) == 0 else {
+            let err = errno
+            Darwin.close(fd)
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(err))
+        }
+
+        var boundAddr = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &boundAddr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(fd, $0, &len)
+            }
+        }
+        self.listenFD = fd
+        self.port = UInt16(bigEndian: boundAddr.sin_port)
+
+        queue.async { [weak self] in
+            self?.acceptLoop()
+        }
+    }
+
+    func stop() {
+        lock.lock()
+        running = false
+        lock.unlock()
+        Darwin.shutdown(listenFD, SHUT_RDWR)
+        Darwin.close(listenFD)
+    }
+
+    private func isRunning() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return running
+    }
+
+    private func acceptLoop() {
+        while isRunning() {
+            var clientAddr = sockaddr_in()
+            var clientLen = socklen_t(MemoryLayout<sockaddr_in>.size)
+            let clientFD = withUnsafeMutablePointer(to: &clientAddr) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                    Darwin.accept(listenFD, $0, &clientLen)
+                }
+            }
+            if clientFD < 0 {
+                if !isRunning() { break }
+                continue
+            }
+            queue.async { [weak self] in
+                self?.handleClient(clientFD)
+            }
+        }
+    }
+
+    private func handleClient(_ clientFD: Int32) {
+        defer { Darwin.close(clientFD) }
+        var buf = [UInt8](repeating: 0, count: 4096)
+        let n = Darwin.recv(clientFD, &buf, buf.count, 0)
+        guard n > 0 else { return }
+        let requestText = String(decoding: buf.prefix(n), as: UTF8.self)
+        let firstLine = requestText.split(separator: "\r\n", maxSplits: 1).first
+            ?? requestText.split(separator: "\n", maxSplits: 1).first
+            ?? ""
+        let parts = firstLine.split(separator: " ")
+        let rawPath = parts.count >= 2 ? String(parts[1]) : "/"
+        let cleanPath = rawPath.split(separator: "?", maxSplits: 1).first.map(String.init) ?? rawPath
+
+        lock.lock()
+        paths.append(cleanPath)
+        lock.unlock()
+
+        let onePixelPNG = Data([
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+            0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41,
+            0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+            0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+            0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+            0x42, 0x60, 0x82
+        ])
+        let isCSS = cleanPath.hasSuffix(".css")
+        let body = isCSS ? Data("/* probe */\n".utf8) : onePixelPNG
+        let contentType = isCSS ? "text/css; charset=utf-8" : "image/png"
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        var payload = Data(header.utf8)
+        payload.append(body)
+        _ = payload.withUnsafeBytes { ptr in
+            Darwin.send(clientFD, ptr.baseAddress, payload.count, 0)
+        }
     }
 }

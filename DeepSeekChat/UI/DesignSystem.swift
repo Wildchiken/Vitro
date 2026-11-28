@@ -2,21 +2,9 @@ import Observation
 import SwiftUI
 import UIKit
 
-// MARK: - DeepSeek Bluish-Neutral Design Tokens (ported from chat-demo theme.css)
+// MARK: - Design tokens (system semantic colors)
 
 extension Color {
-    /// Dynamic color resolved from a pure-Swift `DSPalette.ColorToken`.
-    init(_ token: DSPalette.ColorToken) {
-        self.init(
-            light: token.light,
-            dark: token.dark,
-            lightHighContrast: token.lightHighContrast,
-            darkHighContrast: token.darkHighContrast,
-            lightAlpha: token.lightAlpha,
-            darkAlpha: token.darkAlpha
-        )
-    }
-
     /// Dynamic color from light/dark hex values with optional high-contrast and per-mode alpha.
     init(
         light: UInt32,
@@ -50,53 +38,30 @@ extension Color {
         )
     }
 
-    /// Official DeepSeek primary brand blue (`#4D6BFE`).
-    static let brand = Color(DSPalette.brand)
-    /// Higher-contrast brand accent for foreground text & active labels.
-    static let brandText = Color(DSPalette.brandText)
-    /// User message bubble (`#EFF4FF` Light / `#2A2D36` Dark).
-    static let userBubble = Color(DSPalette.userBubble)
-    /// Primary editorial reading canvas (`#FFFFFF` Light / `#18191D` Dark matte charcoal).
-    static let chatBackground = Color(DSPalette.chatBackground)
-    /// Sidebar / drawer rail surface (`#F7F8FA` Light / elevated `#1D1F26` Dark).
-    static let sidebarBackground = Color(DSPalette.sidebarBackground)
-    /// Active session row pill in sidebar.
-    static let sidebarActive = Color(DSPalette.sidebarActive)
-    /// Elevated clean card surface.
-    static let elevatedFill = Color(DSPalette.elevatedFill)
-    /// Crisp elevated floating composer card (`#FFFFFF` Light / `#24262C` Dark).
-    static let composerBackground = Color(DSPalette.composerBackground)
-    /// Grouped settings backdrop & card rows.
-    static let settingsBackground = Color(DSPalette.settingsBackground)
-    static let settingsCardFill = Color(DSPalette.settingsCardFill)
-    /// Primary ink (`#1A1D24` / `#ECEEF2`).
-    static let primaryText = Color(DSPalette.primaryText)
-    /// Secondary ink for metadata, thinking text, and inactive controls.
-    static let secondaryText = Color(DSPalette.secondaryText)
-    /// Tertiary ink for subtle caveats, timestamps, and citation counters.
-    static let tertiaryText = Color(DSPalette.tertiaryText)
-    /// Soft cool neutral fill for thinking pill, suggestion pills, and resting surfaces.
-    static let subtleFill = Color(DSPalette.subtleFill)
-    /// Inline code chip background.
-    static let inlineCodeFill = Color(DSPalette.inlineCodeFill)
-    /// Seamless code block body & header surface.
-    static let codeBlockBackground = Color(DSPalette.codeBlockBackground)
-    static let codeBlockHeader = Color(DSPalette.codeBlockHeader)
-    /// Crisp 1px cool divider / stroke.
-    static let hairline = Color(DSPalette.hairline)
-    /// Muted connector line (thinking vertical thread & step rules).
-    static let dimmedLine = Color(DSPalette.dimmedLine)
-    /// Selected toggle chip & tonal fill (`#EBF0FF` / `#222E52`).
-    static let toggleOnFill = Color(DSPalette.toggleOnFill)
-    static let toggleOnBorder = Color(DSPalette.toggleOnBorder)
-    /// Borderless tonal chip fills inside floating composer.
-    static let glassTintChip = Color(DSPalette.glassTintChip)
-    static let glassIdleChip = Color(DSPalette.glassIdleChip)
-    /// Semantic status inks and tonal pill fills.
-    static let errorText = Color(DSPalette.errorText)
-    static let errorFill = Color(DSPalette.errorFill)
-    static let successText = Color(DSPalette.successText)
-    static let successFill = Color(DSPalette.successFill)
+    // System semantic colors so the app follows iOS light/dark, increased contrast, and tint settings.
+    private static func system(_ color: UIColor) -> Color { Color(uiColor: color) }
+
+    /// App tint (`AccentColor` asset).
+    static let brand = Color.accentColor
+    /// Tinted foreground for links and active labels.
+    static let brandText = Color.accentColor
+    static let userBubble = system(.secondarySystemBackground)
+    static let chatBackground = system(.systemBackground)
+    static let sidebarBackground = system(.systemBackground)
+    static let sidebarActive = system(.systemFill)
+    static let elevatedFill = system(.secondarySystemBackground)
+    static let settingsBackground = system(.systemGroupedBackground)
+    static let primaryText = system(.label)
+    static let secondaryText = system(.secondaryLabel)
+    static let tertiaryText = system(.tertiaryLabel)
+    static let subtleFill = system(.tertiarySystemFill)
+    static let inlineCodeFill = system(.tertiarySystemFill)
+    static let codeBlockBackground = system(.secondarySystemBackground)
+    static let hairline = system(.separator)
+    static let toggleOnFill = Color.accentColor.opacity(0.12)
+    static let errorText = system(.systemRed)
+    static let errorFill = system(.systemRed).opacity(0.12)
+    static let successText = system(.systemGreen)
 }
 
 /// Dynamic Type semantic font scale anchored on `Font.TextStyle`.
@@ -110,13 +75,13 @@ enum DSFont {
     static let mono = Font.system(.footnote, design: .monospaced)
 }
 
-/// Unified continuous corner radius tokens.
+/// Corner radii (design spec): 6 inline code, 12 blocks and rows, 20 user bubble, 26 composer card.
+/// Chips and buttons are capsules or circles.
 enum DSRadius {
-    static let xs: CGFloat = 6
-    static let sm: CGFloat = 10
-    static let md: CGFloat = 14
-    static let lg: CGFloat = 20
-    static let xl: CGFloat = 26
+    static let inline: CGFloat = 6
+    static let small: CGFloat = 12
+    static let bubble: CGFloat = 20
+    static let composer: CGFloat = 26
 }
 
 /// Unified vertical and horizontal rhythm spacing tokens.
@@ -352,10 +317,7 @@ final class FaviconCache {
     @ObservationIgnored private let session: URLSession
 
     private init() {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 4
-        config.timeoutIntervalForResource = 6
-        self.session = URLSession(configuration: config)
+        self.session = URLSession(configuration: FaviconPolicy.makeSessionConfiguration())
     }
 
     static func faviconURL(for source: Source) -> URL? {

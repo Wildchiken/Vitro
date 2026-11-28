@@ -6,11 +6,15 @@ struct DeepSeekChatApp: App {
     @State private var container: AppContainer
     private let previewDynamicTypeSize: DynamicTypeSize?
     private let initialLaunchEffects: InitialLaunchEffects?
+#if DEBUG
+    private let webSecurityPort: Int?
+#endif
 
     init() {
         #if DEBUG
         let config = Self.parsePreviewArguments()
         if let config {
+            self.webSecurityPort = config.webSecurityPort
             if config.remoteImageCheck {
                 RemoteImageLoader.shared.resetDebugStats()
             }
@@ -22,7 +26,8 @@ struct DeepSeekChatApp: App {
                 theme: config.theme,
                 emptySessions: config.emptySessions,
                 showcase: config.showcase,
-                remoteImageCheck: config.remoteImageCheck
+                remoteImageCheck: config.remoteImageCheck,
+                mathBenchmark: config.mathBenchmark
             )
             if config.cleanComposer {
                 previewContainer.settings.thinking = false
@@ -30,7 +35,7 @@ struct DeepSeekChatApp: App {
             }
             if config.forceThinking {
                 previewContainer.settings.thinking = true
-                if let activeId = previewContainer.chatStore.activeId {
+                if let activeId = previewContainer.chatStore.lastActiveSessionId {
                     previewContainer.chatStore.setSessionThinking(activeId, enabled: true)
                 }
             }
@@ -48,6 +53,7 @@ struct DeepSeekChatApp: App {
             )
             return
         }
+        self.webSecurityPort = nil
         #endif
         _container = State(initialValue: AppContainer.shared)
         self.previewDynamicTypeSize = nil
@@ -56,13 +62,29 @@ struct DeepSeekChatApp: App {
 
     var body: some Scene {
         WindowGroup(id: "chat") {
-            ThemeAwareRootView(
-                initialSessionId: nil,
-                theme: container.settings.theme,
-                previewDynamicTypeSize: previewDynamicTypeSize,
-                initialLaunchEffects: initialLaunchEffects
-            )
-            .environment(\.appContainer, container)
+            Group {
+#if DEBUG
+                if let webSecurityPort {
+                    WebSecurityAuditView(port: webSecurityPort)
+                } else {
+                    ThemeAwareRootView(
+                        initialSessionId: nil,
+                        theme: container.settings.theme,
+                        previewDynamicTypeSize: previewDynamicTypeSize,
+                        initialLaunchEffects: initialLaunchEffects
+                    )
+                    .environment(\.appContainer, container)
+                }
+#else
+                ThemeAwareRootView(
+                    initialSessionId: nil,
+                    theme: container.settings.theme,
+                    previewDynamicTypeSize: previewDynamicTypeSize,
+                    initialLaunchEffects: initialLaunchEffects
+                )
+                .environment(\.appContainer, container)
+#endif
+            }
         }
         .commands {
             AppCommands(container: container)
@@ -122,6 +144,8 @@ struct DeepSeekChatApp: App {
         var forceThinking = false
         var showcase = false
         var remoteImageCheck = false
+        var mathBenchmark = false
+        var webSecurityPort: Int?
     }
 
     private static func parsePreviewArguments() -> PreviewLaunchConfig? {
@@ -161,9 +185,17 @@ struct DeepSeekChatApp: App {
         if args.contains("-previewEmptySessions") { config.emptySessions = true }
         if args.contains("-previewThinking") { config.forceThinking = true }
         if args.contains("-previewShowcase") { config.showcase = true }
+        if args.contains("-previewMathBenchmark") {
+            config.mathBenchmark = true
+            config.activeSessionIndex = 0
+        }
         if args.contains("-previewRemoteImageCheck") {
             config.remoteImageCheck = true
             config.activeSessionIndex = 0
+        }
+        if let idx = args.firstIndex(of: "-previewWebSecurityPort"), idx + 1 < args.count,
+           let port = Int(args[idx + 1]) {
+            config.webSecurityPort = port
         }
         if let idx = args.firstIndex(of: "-previewSessionIndex"), idx + 1 < args.count,
            let parsedIndex = Int(args[idx + 1]) {

@@ -135,7 +135,7 @@ struct ToastOverlay: View {
     @ViewBuilder
     private func toastView(center: ToastCenter, dockAtBottom: Bool) -> some View {
         if let toast = center.current {
-            let shape = RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
             let edge: Edge = dockAtBottom ? .bottom : .top
             let transition: AnyTransition = reduceMotion
                 ? .opacity

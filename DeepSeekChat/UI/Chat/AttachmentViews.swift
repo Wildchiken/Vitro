@@ -36,7 +36,7 @@ struct FileCardView: View {
                 .font(.headline)
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
-                .background(color.gradient, in: RoundedRectangle(cornerRadius: DSRadius.sm, style: .continuous))
+                .background(color.gradient, in: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
                     .font(DSFont.meta.weight(.medium))
@@ -52,7 +52,7 @@ struct FileCardView: View {
         .padding(DSSpacing.sm)
         .padding(.trailing, DSSpacing.xs)
         .frame(width: 210, alignment: .leading)
-        .background(Color.subtleFill, in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
+        .background(Color.subtleFill, in: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
     }
 }
 
@@ -92,13 +92,13 @@ struct DraftAttachmentsRow: View {
                         .resizable()
                         .scaledToFill()
                         .frame(width: 56, height: 56)
-                        .clipShape(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
                         .overlay {
                             if state == .uploading {
-                                RoundedRectangle(cornerRadius: DSRadius.md).fill(.black.opacity(0.35))
+                                RoundedRectangle(cornerRadius: DSRadius.small).fill(.black.opacity(0.35))
                                 ProgressView().tint(.white)
                             } else if isError {
-                                RoundedRectangle(cornerRadius: DSRadius.md).fill(.black.opacity(0.45))
+                                RoundedRectangle(cornerRadius: DSRadius.small).fill(.black.opacity(0.45))
                                 Image(systemName: retryable ? "arrow.clockwise" : "exclamationmark.triangle.fill")
                                     .foregroundStyle(.white)
                             }
@@ -211,7 +211,7 @@ struct AttachmentThumbnail: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
         .task(id: file.id) {
             image = await AttachmentImageCache.shared.thumbnail(file.id, repository: container.repository)
         }

@@ -6,8 +6,36 @@ import Foundation
 // All types use explicit snake_case CodingKeys so the same Codable works for the API and for local storage.
 
 enum ChatModel {
-    /// deepseek-flash supports both deep thinking and image input.
-    static let `default` = "deepseek-flash"
+    /// DeepSeek-V4.1-Flash: thinking and non-thinking modes, image input.
+    static let flash = "deepseek-flash"
+    /// DeepSeek-V4-Pro: stronger reasoning, text only.
+    static let pro = "deepseek-v4-pro"
+    static let `default` = flash
+    /// The only ids the Messages API documents.
+    static let presets = [flash, pro]
+
+    /// Ids saved by older app versions or retired by DeepSeek; the Messages API serves them as Flash (or not at all).
+    private static let legacyFlashAliases: Set<String> = [
+        "deepseek-chat", "deepseek-reasoner", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"
+    ]
+
+    /// Maps a stored model id to the id sent to the API. Custom ids pass through unchanged.
+    static func canonical(_ id: String) -> String {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return `default` }
+        return legacyFlashAliases.contains(trimmed) ? flash : trimmed
+    }
+
+    static func supportsImages(_ id: String) -> Bool {
+        canonical(id) != pro
+    }
+}
+
+/// Thinking strength sent as `output_config.effort` when DeepThink is on.
+enum ThinkingEffort: String, CaseIterable, Codable, Sendable {
+    case low, high, max
+
+    static let `default` = ThinkingEffort.high
 }
 
 // MARK: - Response content blocks
@@ -459,11 +487,14 @@ struct CreateMessageRequest: Encodable, Sendable {
     struct Thinking: Encodable, Sendable { var type: String }
     struct SafetyCheck: Encodable, Sendable { var level = "high" }
     struct Title: Encodable, Sendable { var enabled: Bool }
+    struct OutputConfig: Encodable, Sendable { var effort: String }
 
     var model: String
     var system: String
     var messages: [MessageParam]
     var thinking: Thinking
+    /// Only sent with thinking enabled; an explicit `thinking.type` wins over effort for the on/off choice.
+    var outputConfig: OutputConfig?
     var tools: [ServerToolParam]
     var safetyCheck = SafetyCheck()
     var title: Title?
@@ -471,7 +502,19 @@ struct CreateMessageRequest: Encodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case model, system, messages, thinking, tools, title, stream
+        case outputConfig = "output_config"
         case safetyCheck = "safety_check"
+    }
+
+    init(model: String, system: String, messages: [MessageParam], thinking enabled: Bool,
+         effort: ThinkingEffort = .default, tools: [ServerToolParam], title: Title?) {
+        self.model = ChatModel.canonical(model)
+        self.system = system
+        self.messages = messages
+        self.thinking = Thinking(type: enabled ? "enabled" : "disabled")
+        self.outputConfig = enabled ? OutputConfig(effort: effort.rawValue) : nil
+        self.tools = tools
+        self.title = title
     }
 
     var hasFile: Bool { messages.contains(where: \.hasFile) }
@@ -496,6 +539,13 @@ struct MessageUsage: Codable, Hashable, Sendable {
         }
     }
 
+    struct OutputTokensDetails: Codable, Hashable, Sendable {
+        var safetyTokens: Int?
+        enum CodingKeys: String, CodingKey {
+            case safetyTokens = "safety_tokens"
+        }
+    }
+
     /// Input tokens that missed the cache.
     var inputTokens: Int
     var cacheCreationInputTokens: Int
@@ -503,6 +553,7 @@ struct MessageUsage: Codable, Hashable, Sendable {
     /// 0 in message_start; cumulative in message_delta.
     var outputTokens: Int
     var serverToolUse: ServerToolUse?
+    var outputTokensDetails: OutputTokensDetails?
 
     enum CodingKeys: String, CodingKey {
         case inputTokens = "input_tokens"
@@ -510,6 +561,7 @@ struct MessageUsage: Codable, Hashable, Sendable {
         case cacheReadInputTokens = "cache_read_input_tokens"
         case outputTokens = "output_tokens"
         case serverToolUse = "server_tool_use"
+        case outputTokensDetails = "output_tokens_details"
     }
 }
 
