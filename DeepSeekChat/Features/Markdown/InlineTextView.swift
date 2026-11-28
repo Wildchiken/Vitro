@@ -292,7 +292,9 @@ struct InlineTextView: View {
                     buffer.append(styledString("\u{2005}", italic: italic, bold: bold, strike: strike, linkURL: linkURL))
                     lastWasCitation = false
                 }
-                var part = AttributedString(" \(code) ")
+                // Non-breaking padding: a plain space let lines wrap between the padding and the code,
+                // leaving a stray grey sliver at the end of the previous line.
+                var part = AttributedString("\u{00A0}\(code)\u{00A0}")
                 part.font = .system(size: max(11, fontSize * 0.875), design: .monospaced)
                 part.foregroundColor = style.textColor
                 part.backgroundColor = Color.inlineCodeFill

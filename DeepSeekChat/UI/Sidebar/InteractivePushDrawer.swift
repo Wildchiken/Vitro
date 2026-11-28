@@ -106,6 +106,8 @@ struct PushDrawerContainer<Sidebar: View, Content: View>: View {
     @State private var isDragging = false
     @State private var containerWidth: CGFloat = 393
 
+    private static var pushedCornerRadius: CGFloat { 32 }
+
     var body: some View {
         let width = max(1, min(316, containerWidth * 0.82))
         let base = isOpen ? width : 0
@@ -148,6 +150,20 @@ struct PushDrawerContainer<Sidebar: View, Content: View>: View {
                                     isOpen = false
                                 }
                             }
+                    }
+                }
+                // As the drawer opens, the pushed chat page becomes a rounded card (radius follows progress,
+                // so it is square when closed). The mask ignores safe areas so the status-bar area is rounded too.
+                .mask {
+                    RoundedRectangle(cornerRadius: Self.pushedCornerRadius * progress, style: .continuous)
+                        .ignoresSafeArea()
+                }
+                .overlay {
+                    if progress > 0.01 {
+                        RoundedRectangle(cornerRadius: Self.pushedCornerRadius * progress, style: .continuous)
+                            .strokeBorder(Color.hairline, lineWidth: 0.5)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
                     }
                 }
                 .offset(x: clampedOffset)

@@ -151,10 +151,17 @@ struct ChatScreen: View {
             }
 
             if sessionId == nil {
+                // Same two-button capsule as in a conversation, dimmed: the top bar keeps one shape
+                // whether or not a chat is open.
                 ToolbarItem(placement: .topBarTrailing) {
-                    Image(systemName: "square.and.pencil")
-                        .foregroundStyle(Color.tertiaryText)
-                        .accessibilityHidden(true)
+                    Button {} label: { Image(systemName: "ellipsis") }
+                        .disabled(true)
+                        .accessibilityLabel(tr("conversationActions"))
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {} label: { Image(systemName: "square.and.pencil") }
+                        .disabled(true)
+                        .accessibilityLabel(tr("newChat"))
                 }
             }
 
@@ -410,14 +417,17 @@ struct ChatScreen: View {
     private func bottomDock(sessionId: String?) -> some View {
         VStack(spacing: DSSpacing.xs) {
             ChatInputBar(sessionId: sessionId)
-            Text(tr("contentCaveat"))
-                .font(DSFont.caption)
-                .foregroundStyle(Color.tertiaryText)
-                .multilineTextAlignment(.center)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .dynamicTypeSize(...DynamicTypeSize.xLarge)
-                .padding(.horizontal, DSSpacing.lg)
+            // Shown once, on the new-chat screen; inside a conversation it only took space.
+            if sessionId == nil {
+                Text(tr("contentCaveat"))
+                    .font(DSFont.caption)
+                    .foregroundStyle(Color.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .padding(.horizontal, DSSpacing.lg)
+            }
         }
         .padding(.top, DSSpacing.xs)
         .padding(.bottom, DSSpacing.xs)

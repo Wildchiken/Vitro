@@ -174,8 +174,10 @@ struct DeepSeekChatApp: App {
         if args.contains("-previewToastError") { config.showErrorToast = true }
         if args.contains("-previewNotificationPrimer") { config.showNotificationPrimer = true }
         if let idx = args.firstIndex(of: "-previewContentSize"), idx + 1 < args.count {
-            if args[idx + 1].uppercased() == "AX3" {
-                config.dynamicTypeSize = .accessibility3
+            switch args[idx + 1].uppercased() {
+            case "AX3": config.dynamicTypeSize = .accessibility3
+            case "AX5": config.dynamicTypeSize = .accessibility5
+            default: break
             }
         }
         if let idx = args.firstIndex(of: "-previewSearchQuery"), idx + 1 < args.count {

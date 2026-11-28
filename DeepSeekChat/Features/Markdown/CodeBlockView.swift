@@ -8,7 +8,7 @@ struct CodeBlockView: View {
     var isStreaming: Bool
 
     @Environment(\.colorScheme) private var colorScheme
-    @ScaledMetric(relativeTo: .caption2) private var codeFontSize: CGFloat = 11
+    @ScaledMetric(relativeTo: .footnote) private var codeFontSize: CGFloat = 13.5
     @State private var showDiagram = true
     @State private var wrapLines = false
     @State private var canScrollRight = false
@@ -55,7 +55,7 @@ struct CodeBlockView: View {
                             startPoint: .leading,
                             endPoint: .trailing
                         )
-                        .frame(width: 42)
+                        .frame(width: 56)
                         .allowsHitTesting(false)
                     }
                 }
@@ -91,8 +91,8 @@ struct CodeBlockView: View {
                 .accessibilityLabel(tr("mermaidSwitchLabel"))
             } else {
                 Text(label)
-                    .font(DSFont.caption)
-                    .foregroundStyle(Color.tertiaryText)
+                    .font(DSFont.caption.weight(.medium))
+                    .foregroundStyle(Color.secondaryText)
             }
             Spacer()
             if isMermaid && showDiagram {

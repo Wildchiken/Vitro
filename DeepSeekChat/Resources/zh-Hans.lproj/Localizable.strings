@@ -7,7 +7,7 @@
 "Question" = "问题";
 "Prompt" = "提示内容";
 "DeepThink" = "深度思考";
-"Web Search" = "智能搜索";
+"Web Search" = "联网搜索";
 "New Chat" = "新对话";
 "Voice Ask" = "语音提问";
 "Please set up your API Key in Vitro Settings first." = "请先在 Vitro 设置中配置 API Key。";

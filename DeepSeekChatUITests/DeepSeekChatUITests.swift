@@ -62,6 +62,11 @@ final class DeepSeekChatUITests: XCTestCase {
         window.navigationBars.matching(NSPredicate(format: "identifier CONTAINS %@", title)).firstMatch.waitForExistence(timeout: 3)
     }
 
+    private func waitForHittable(_ element: XCUIElement, timeout: TimeInterval = 3) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: element)
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
+    }
+
     private func waitForSelected(_ element: XCUIElement, _ selected: Bool, timeout: TimeInterval = 3) -> Bool {
         let expectation = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isSelected == %@", NSNumber(value: selected)),
@@ -165,7 +170,7 @@ final class DeepSeekChatUITests: XCTestCase {
         )
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 4), .completed)
 
-        let missingKeyPrompt = app.staticTexts["添加 API Key 开始对话"]
+        let missingKeyPrompt = app.staticTexts["需要 API Key 才能开始对话"]
         XCTAssertTrue(missingKeyPrompt.waitForExistence(timeout: 4))
         XCTAssertTrue(app.buttons["composer.configureKeyButton"].exists)
         XCTAssertFalse(app.buttons["composer.plusMenu"].exists)
@@ -225,8 +230,15 @@ final class DeepSeekChatUITests: XCTestCase {
         canvasStart.press(forDuration: 0.05, thenDragTo: canvasEnd)
 
         XCTAssertTrue(settingsBtn.waitForExistence(timeout: 4))
-        XCTAssertTrue(settingsBtn.isHittable)
-        XCTAssertTrue(app.buttons["sidebar.newChatButton"].isHittable)
+        // The drawer settles with a spring; the new-chat button sits at its trailing edge, so wait it out.
+        XCTAssertTrue(waitForHittable(settingsBtn))
+        // Tap the drawer's new-chat button at its centre and check it really starts a new chat. (A flat
+        // SwiftUI icon button is not always reported as `isHittable`, so test the behaviour instead.)
+        let drawerNewChat = app.buttons["sidebar.newChatButton"]
+        XCTAssertTrue(drawerNewChat.waitForExistence(timeout: 3))
+        drawerNewChat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["welcome.greeting"].waitForExistence(timeout: 4), "Drawer new-chat button must open a new chat")
+        XCTAssertFalse(waitForHittable(settingsBtn, timeout: 1), "The drawer closes after starting a new chat")
     }
 
     func testAX3WelcomeLayoutNoTruncation() throws {
@@ -248,6 +260,17 @@ final class DeepSeekChatUITests: XCTestCase {
             app.scrollViews.firstMatch.swipeUp()
         }
         XCTAssertTrue(caveat.waitForExistence(timeout: 3))
+    }
+
+    /// Regression: at the largest text sizes a short conversation with very tall replies opened on a blank
+    /// screen (LazyVStack never built the rows under the bottom-anchored viewport).
+    func testLargestTextChatOpensOnLatestReply() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone AX5 chat layout test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light", "-previewShowcase", "-previewContentSize", "AX5"])
+
+        let latestActions = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "assistant.moreMenu.")).firstMatch
+        XCTAssertTrue(latestActions.waitForExistence(timeout: 8))
+        XCTAssertTrue(latestActions.isHittable, "The latest reply's action row must be on screen without scrolling")
     }
 
     func testIPadMultiWindowIsolation() throws {

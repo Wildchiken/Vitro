@@ -111,7 +111,7 @@ struct SidebarView: View {
             list
             accountFooter
         }
-        .navigationTitle(tr("appTitle"))
+        .navigationTitle(tr("sidebarChats"))
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $query, isPresented: $isSearchPresented, placement: .sidebar, prompt: tr("searchSessions"))
         .textInputAutocapitalization(.never)
@@ -166,9 +166,8 @@ struct SidebarView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             } else {
                 newChatButton
-                    .font(.body)
+                    .font(.title3)
                     .frame(width: drawerControlSize, height: drawerControlSize)
-                    .floatingGlass(in: Circle(), interactive: true)
                     .transition(.opacity)
             }
         }
@@ -197,78 +196,50 @@ struct SidebarView: View {
         .accessibilityIdentifier("sidebar.newChatButton")
     }
 
+    /// Bottom row: one "Settings" entry. The right side shows the balance, or "Add key" in red when no
+    /// API key is configured. The app has no user account, so there is no avatar or profile card.
     private var accountFooter: some View {
-        let balanceSubtitle = accountSubtitle(settings: settings)
+        let detail = footerDetail
         return Button {
-            router.openSettings()
+            router.openSettings(settings.hasAPIKey ? .root : .accountAndAPI)
         } label: {
             HStack(spacing: DSSpacing.md) {
-                ZStack(alignment: .topTrailing) {
-                    Circle()
-                        .fill(Color.subtleFill)
-                        .frame(width: 32, height: 32)
-                        .overlay {
-                            Image(systemName: "key")
-                                .font(.footnote.weight(.medium))
-                                .foregroundStyle(Color.secondaryText)
-                        }
-                    if !settings.hasAPIKey {
-                        Circle()
-                            .fill(Color.errorText)
-                            .frame(width: 8, height: 8)
-                            .offset(x: 1, y: -1)
-                    }
-                }
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(settings.activeProfile.name)
-                        .font(DSFont.rowTitle)
-                        .foregroundStyle(Color.primaryText)
-                        .lineLimit(1)
-                    Text(balanceSubtitle)
-                        .font(DSFont.caption)
-                        .foregroundStyle(settings.hasAPIKey ? Color.secondaryText : Color.errorText)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 0)
-
                 Image(systemName: "gearshape")
                     .font(.body)
                     .foregroundStyle(Color.secondaryText)
+                    .accessibilityHidden(true)
+                Text(tr("settings"))
+                    .font(DSFont.body)
+                    .foregroundStyle(Color.primaryText)
+                    .lineLimit(1)
+                Spacer(minLength: DSSpacing.sm)
+                if let detail {
+                    Text(detail)
+                        .font(DSFont.meta)
+                        .monospacedDigit()
+                        .foregroundStyle(settings.hasAPIKey ? Color.secondaryText : Color.errorText)
+                        .lineLimit(1)
+                }
             }
-            .padding(.horizontal, DSSpacing.lg)
-            .padding(.vertical, DSSpacing.sm + 2)
-            .frame(minHeight: 56)
+            .padding(.horizontal, isSplitSidebar ? DSSpacing.lg : DSSpacing.xl)
+            .frame(minHeight: 52)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
-        .background(Color.sidebarBackground)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Color.hairline).frame(height: 0.5)
-        }
+        .background(isSplitSidebar ? Color.clear : Color.sidebarBackground)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityLabel(tr("settings"))
-        .accessibilityValue("\(settings.activeProfile.name), \(balanceSubtitle)")
+        .accessibilityValue(detail ?? "")
         .accessibilityIdentifier("sidebar.settingsButton")
         .task(id: "\(settings.activeProfileId)|\(settings.hasAPIKey)|\(settings.apiBaseURL)") {
             await refreshBalanceIfNeeded()
         }
     }
 
-    private func accountSubtitle(settings: AppSettings) -> String {
-        guard settings.hasAPIKey else {
-            return tr("apiKeyNotConfigured")
-        }
-        if let balance = settings.accountBalance?.formattedDisplay {
-            return tr("accountBalanceFormat", ["amount": balance])
-        }
-        if let host = URL(string: settings.apiConfig.origin)?.host, !host.isEmpty {
-            return host
-        }
-        return tr("apiKeyVerified")
+    private var footerDetail: String? {
+        guard settings.hasAPIKey else { return tr("addAPIKey") }
+        return settings.accountBalance?.formattedDisplay.map { tr("accountBalanceFormat", ["amount": $0]) }
     }
 
     private func refreshBalanceIfNeeded() async {
@@ -402,6 +373,11 @@ struct SidebarView: View {
             Spacer(minLength: 0)
             if store.isStreaming(session.id) {
                 ProgressView().controlSize(.mini)
+            } else if session.pinned {
+                Image(systemName: "pin")
+                    .font(.footnote)
+                    .foregroundStyle(Color.tertiaryText)
+                    .accessibilityLabel(tr("pinnedSessions"))
             }
         }
         .frame(minHeight: isSplitSidebar ? nil : 44)

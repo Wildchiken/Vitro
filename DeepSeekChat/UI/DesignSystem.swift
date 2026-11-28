@@ -116,6 +116,7 @@ private struct FloatingGlassModifier<S: Shape>: ViewModifier {
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         if reduceTransparency {
@@ -140,7 +141,12 @@ private struct FloatingGlassModifier<S: Shape>: ViewModifier {
     @available(iOS 26, *)
     private func makeGlass() -> Glass {
         var glass = Glass.regular
-        if let tint { glass = glass.tint(tint) }
+        if let tint {
+            glass = glass.tint(tint)
+        } else if colorScheme == .dark && contrast != .increased {
+            // On black the glass rim reads as a bright outline; a faint dark tint calms it.
+            glass = glass.tint(Color.black.opacity(0.35))
+        }
         if interactive { glass = glass.interactive() }
         return glass
     }

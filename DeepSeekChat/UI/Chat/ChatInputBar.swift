@@ -188,29 +188,33 @@ struct ChatInputBar: View {
 
     // MARK: - Missing Key Guidance Bar
 
+    /// Same two-row card as the composer so nothing jumps once a key is added: the prompt sits where the
+    /// text goes, the action sits where the send button goes.
     private var missingKeyBar: some View {
-        HStack(spacing: DSSpacing.sm) {
-            Image(systemName: "key.fill")
-                .font(DSFont.rowTitle)
-                .foregroundStyle(Color.brandText)
-                .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 0) {
             Text(tr("apiKeyComposerPrompt"))
-                .font(DSFont.rowTitle)
-                .foregroundStyle(Color.primaryText)
+                .font(DSFont.body)
+                .foregroundStyle(Color.secondaryText)
                 .lineLimit(2)
-            Spacer(minLength: DSSpacing.xs)
-            Button(tr("configureAPIKey")) {
-                container.windows.markFocused(windowSession)
-                windowSession.router.showOnboarding = true
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                Spacer(minLength: 0)
+                Button(tr("addAPIKey")) {
+                    container.windows.markFocused(windowSession)
+                    windowSession.router.showOnboarding = true
+                }
+                .font(DSFont.rowTitle.weight(.semibold))
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(Color.brand)
+                .frame(minHeight: controlHitSize)
+                .accessibilityIdentifier("composer.configureKeyButton")
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .tint(Color.brand)
-            .accessibilityIdentifier("composer.configureKeyButton")
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
         }
-        .padding(.horizontal, DSSpacing.md)
-        .padding(.vertical, DSSpacing.sm)
-        .frame(minHeight: 46)
         .modifier(ComposerSurfaceModifier(isFocused: false))
     }
 

@@ -189,14 +189,19 @@ struct AssistantMessageView: View, Equatable {
         if notice.presentation == .response {
             MarkdownView(notice.text, style: .body)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                DSIconView(icon: .warning, size: 15)
-                    .foregroundStyle(Color.errorText)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(notice.text)
+            let isUpload = message.error?.kind == .upload
+            let canRetry = isUpload ? message.error?.retryable == true : notice.action == nil
+            VStack(alignment: .leading, spacing: DSSpacing.md) {
+                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
+                    DSIconView(icon: .warning, size: 15)
                         .foregroundStyle(Color.errorText)
+                    Text(notice.text)
                         .font(.subheadline)
-                    HStack(spacing: 14) {
+                        .foregroundStyle(Color.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if notice.action != nil || canRetry {
+                    HStack(spacing: DSSpacing.sm) {
                         switch notice.action {
                         case .apiKey:
                             Button(tr("changeApiKey")) { windowSession.router.openSettings(.accountAndAPI) }
@@ -205,26 +210,28 @@ struct AssistantMessageView: View, Equatable {
                         case nil:
                             EmptyView()
                         }
-                        if message.error?.kind == .upload {
-                            if message.error?.retryable == true {
-                                Button(tr("retry")) {
-                                    guard windowSession.router.ensureAPIKey() else { return }
-                                    container.chatStore.retryUpload(sessionId, messageId: message.id)
-                                }
-                                .disabled(busy)
-                            }
-                        } else if notice.action == nil {
+                        if canRetry {
                             Button(tr("retry")) {
                                 guard windowSession.router.ensureAPIKey() else { return }
-                                container.chatStore.regenerate(sessionId, messageId: message.id)
+                                if isUpload {
+                                    container.chatStore.retryUpload(sessionId, messageId: message.id)
+                                } else {
+                                    container.chatStore.regenerate(sessionId, messageId: message.id)
+                                }
                             }
                             .disabled(busy)
                         }
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color.brandText)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .tint(Color.brand)
                 }
             }
+            .padding(DSSpacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.errorFill, in: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
         }
     }
 
@@ -238,6 +245,60 @@ struct AssistantMessageView: View, Equatable {
             } label: {
                 Label(tr("retryWithModel", ["model": info.name]), systemImage: "sparkles")
             }
+        }
+    }
+
+    /// Sources pill and inline "continue" button at the end of the reply footer. `compact` shows only the
+    /// site icons and the count, for narrow widths.
+    @ViewBuilder
+    private func footerPills(searchResults: [Source], showInlineContinue: Bool, compact: Bool) -> some View {
+        if !searchResults.isEmpty || showInlineContinue {
+            HStack(spacing: DSSpacing.sm) {
+                if !searchResults.isEmpty {
+                    Button {
+                        windowSession.router.sources = SourcesPayload(title: tr("searchResult"), sources: searchResults)
+                    } label: {
+                        HStack(spacing: 6) {
+                            SiteThumbnails(sources: searchResults, size: 15)
+                            Text(compact
+                                 ? String(searchResults.count)
+                                 : tr(searchResults.count == 1 ? "messageSearchSummary" : "messageSearchSummaries",
+                                      ["count": String(searchResults.count)]))
+                                .font(DSFont.caption)
+                                .foregroundStyle(Color.secondaryText)
+                                .lineLimit(1)
+                            DSIconView(icon: .chevronRight, relativeTo: .caption2, size: 9.5, weight: .semibold)
+                                .foregroundStyle(Color.tertiaryText)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, DSSpacing.sm + 2)
+                        .padding(.vertical, DSSpacing.xxs)
+                        .background(Color.subtleFill, in: Capsule())
+                        .frame(minHeight: 32)
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(TactileScaleButtonStyle(scale: 0.97))
+                }
+                if showInlineContinue {
+                    Button {
+                        guard windowSession.router.ensureAPIKey() else { return }
+                        container.readAloud.stop()
+                        container.chatStore.continueReply(sessionId, messageId: message.id)
+                    } label: {
+                        Text(tr("continueGenerating"))
+                            .font(DSFont.meta.weight(.medium))
+                            .foregroundStyle(Color.primaryText)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 6)
+                            .background(Color.chatBackground, in: Capsule())
+                            .overlay(Capsule().stroke(Color.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy)
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -338,54 +399,8 @@ struct AssistantMessageView: View, Equatable {
         .padding(.vertical, -5)
         let hasSwitcher = (versions?.count ?? 0) > 1
 
-        let trailingPills = Group {
-            if hasTrailingPills {
-                HStack(spacing: DSSpacing.sm) {
-                    if !searchResults.isEmpty {
-                        Button {
-                            windowSession.router.sources = SourcesPayload(title: tr("searchResult"), sources: searchResults)
-                        } label: {
-                            HStack(spacing: 6) {
-                                SiteThumbnails(sources: searchResults, size: 15)
-                                Text(tr(searchResults.count == 1 ? "messageSearchSummary" : "messageSearchSummaries",
-                                        ["count": String(searchResults.count)]))
-                                    .font(DSFont.caption)
-                                    .foregroundStyle(Color.secondaryText)
-                                    .lineLimit(1)
-                                DSIconView(icon: .chevronRight, relativeTo: .caption2, size: 9.5, weight: .semibold)
-                                    .foregroundStyle(Color.tertiaryText)
-                            }
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, DSSpacing.sm + 2)
-                            .padding(.vertical, DSSpacing.xxs)
-                            .background(Color.subtleFill, in: Capsule())
-                            .frame(minHeight: 32)
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(TactileScaleButtonStyle(scale: 0.97))
-                    }
-                    if showInlineContinue {
-                        Button {
-                            guard windowSession.router.ensureAPIKey() else { return }
-                            container.readAloud.stop()
-                            container.chatStore.continueReply(sessionId, messageId: message.id)
-                        } label: {
-                            Text(tr("continueGenerating"))
-                                .font(DSFont.meta.weight(.medium))
-                                .foregroundStyle(Color.primaryText)
-                                .fixedSize(horizontal: true, vertical: false)
-                                .padding(.horizontal, 13)
-                                .padding(.vertical, 6)
-                                .background(Color.chatBackground, in: Capsule())
-                                .overlay(Capsule().stroke(Color.hairline, lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(busy)
-                    }
-                }
-                .fixedSize(horizontal: true, vertical: false)
-            }
-        }
+        let trailingPills = footerPills(searchResults: searchResults, showInlineContinue: showInlineContinue, compact: false)
+        let compactPills = footerPills(searchResults: searchResults, showInlineContinue: showInlineContinue, compact: true)
 
         Group {
             if showFullControls || hasTrailingPills || hasSwitcher {
@@ -394,6 +409,13 @@ struct AssistantMessageView: View, Equatable {
                         leadingButtons
                         Spacer(minLength: DSSpacing.xxs)
                         trailingPills
+                        if hasSwitcher { switcher }
+                    }
+                    // Narrow screens: the sources pill shrinks to icons + count so the footer stays one row.
+                    HStack(spacing: DSSpacing.sm) {
+                        leadingButtons
+                        Spacer(minLength: DSSpacing.xxs)
+                        compactPills
                         if hasSwitcher { switcher }
                     }
                     VStack(alignment: .leading, spacing: DSSpacing.xs) {

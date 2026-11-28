@@ -13,6 +13,9 @@ struct MessageListView: View {
         var minY: CGFloat
     }
 
+    /// Conversations up to this many messages lay out eagerly (see `MessageStack`).
+    private static let eagerLayoutLimit = 40
+
     @Environment(\.appContainer) private var container
     @Environment(\.windowSession) private var windowSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -51,7 +54,7 @@ struct MessageListView: View {
 
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                MessageStack(eager: path.count <= Self.eagerLayoutLimit) {
                     ForEach(Array(path.enumerated()), id: \.element.id) { index, message in
                         Group {
                             switch message {
@@ -336,5 +339,22 @@ struct StreamAutoScrollProbe: View {
         .onChange(of: stream.revision) { _, _ in
                 onTick()
             }
+    }
+}
+
+/// Message column. `LazyVStack` estimates the height of rows it has not built; a few very tall rows
+/// (long replies at the largest accessibility text sizes) throw the estimate off far enough that the
+/// bottom-anchored viewport opens on an area with no rows built, i.e. a blank screen until the user scrolls.
+/// Short conversations gain nothing from laziness, so they use a plain `VStack`.
+private struct MessageStack<Content: View>: View {
+    var eager: Bool
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        if eager {
+            VStack(alignment: .leading, spacing: 0) { content }
+        } else {
+            LazyVStack(alignment: .leading, spacing: 0) { content }
+        }
     }
 }
