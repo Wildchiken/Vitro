@@ -1,24 +1,6 @@
 import SwiftUI
 import UIKit
 
-struct SidebarListChromeModifier: ViewModifier {
-    var isSplitSidebar: Bool
-
-    func body(content: Content) -> some View {
-        if isSplitSidebar {
-            content
-                .listStyle(.sidebar)
-                .listSectionSpacing(6)
-                .scrollDismissesKeyboard(.interactively)
-        } else {
-            content
-                .listStyle(.plain)
-                .scrollDismissesKeyboard(.interactively)
-                .scrollContentBackground(.hidden)
-        }
-    }
-}
-
 struct SessionDragModifier: ViewModifier {
     var session: SessionSummary
     var isPad: Bool

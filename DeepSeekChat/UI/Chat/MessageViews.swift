@@ -2,7 +2,8 @@ import SwiftUI
 
 // MARK: - Branch switcher
 
-/// "< 2 / 3 >" version switcher shown under messages with sibling edits/regenerations.
+/// Version switcher for messages with sibling edits/regenerations: "‹ 2 / 3 ›" with small borderless system
+/// buttons, matching the weight of the message action icons.
 struct BranchSwitcher: View {
     var versions: MessageVersions?
     var disabled: Bool
@@ -10,47 +11,33 @@ struct BranchSwitcher: View {
 
     var body: some View {
         if let versions, versions.count > 1 {
-            let prevDisabled = disabled || versions.previous == nil
-            let nextDisabled = disabled || versions.next == nil
             HStack(spacing: 0) {
                 Button {
-                    if let id = versions.previous {
-                        onSelect(id)
-                    }
+                    if let id = versions.previous { onSelect(id) }
                 } label: {
-                    DSIconView(icon: .chevronRight, relativeTo: .caption, size: 12, weight: .semibold)
-                        .scaleEffect(x: -1, y: 1)
-                        .foregroundStyle(prevDisabled ? Color.tertiaryText : Color.secondaryText)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                    Image(systemName: "chevron.left")
+                        .frame(minWidth: 36, minHeight: 44)
                 }
-                .buttonStyle(TactileScaleButtonStyle(scale: 0.90))
-                .hoverEffect(.highlight)
-                .padding(.horizontal, -6)
-                .disabled(prevDisabled)
+                .disabled(disabled || versions.previous == nil)
                 .accessibilityLabel(tr("previousVersion"))
 
                 Text("\(versions.index + 1) / \(versions.count)")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(Color.secondaryText)
+                    .accessibilityLabel(tr("versionPosition", ["index": String(versions.index + 1), "count": String(versions.count)]))
 
                 Button {
-                    if let id = versions.next {
-                        onSelect(id)
-                    }
+                    if let id = versions.next { onSelect(id) }
                 } label: {
-                    DSIconView(icon: .chevronRight, relativeTo: .caption, size: 12, weight: .semibold)
-                        .foregroundStyle(nextDisabled ? Color.tertiaryText : Color.secondaryText)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
+                    Image(systemName: "chevron.right")
+                        .frame(minWidth: 36, minHeight: 44)
                 }
-                .buttonStyle(TactileScaleButtonStyle(scale: 0.90))
-                .hoverEffect(.highlight)
-                .padding(.horizontal, -6)
-                .disabled(nextDisabled)
+                .disabled(disabled || versions.next == nil)
                 .accessibilityLabel(tr("nextVersion"))
             }
-            .foregroundStyle(Color.secondaryText)
+            .buttonStyle(.borderless)
+            .font(.caption.weight(.semibold))
+            .tint(Color.secondaryText)
             .sensoryFeedback(.selection, trigger: versions.index)
         }
     }

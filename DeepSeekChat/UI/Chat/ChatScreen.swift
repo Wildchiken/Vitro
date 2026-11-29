@@ -9,7 +9,6 @@ struct ChatScreen: View {
         let url: URL
     }
 
-    var showsDrawerButton: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.appContainer) private var container
@@ -133,19 +132,6 @@ struct ChatScreen: View {
                 .ignoresSafeArea()
         }
         .toolbar {
-            if showsDrawerButton {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        withAnimation(DSMotion.spring) { router.drawerOpen = true }
-                    } label: {
-                        Image(systemName: "line.3.horizontal")
-                            .foregroundStyle(Color.primaryText)
-                    }
-                    .accessibilityLabel(tr("expandSidebarButton"))
-                    .accessibilityIdentifier("chat.openDrawerButton")
-                }
-            }
-
             ToolbarItem(placement: .principal) {
                 modelMenuTitle(sessionId: sessionId)
             }
@@ -488,10 +474,11 @@ struct CompactWelcomeView: View {
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: DSSpacing.md) {
-                    VitroBrandMark(size: 44)
+                VStack(spacing: DSSpacing.lg) {
+                    VitroBrandMark(size: 48)
+                    // Large and regular weight: it reads as a sentence, not a heading.
                     Text(timeOfDayGreeting())
-                        .font(DSFont.title)
+                        .font(.title2)
                         .foregroundStyle(Color.primaryText)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)

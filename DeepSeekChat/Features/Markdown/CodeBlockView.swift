@@ -41,7 +41,6 @@ struct CodeBlockView: View {
                         .padding(.trailing, 24)
                 }
                 .accessibilityIdentifier("codeBlock.horizontalScroll")
-                .excludesDrawerGesture(true)
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentSize.width > geometry.containerSize.width + 2
                         && geometry.visibleRect.maxX < geometry.contentSize.width - 2

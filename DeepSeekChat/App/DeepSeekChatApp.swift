@@ -239,9 +239,7 @@ final class InitialLaunchEffects {
         if let searchQuery {
             windowSession.router.initialSidebarSearchQuery = searchQuery
         }
-        if openDrawer {
-            windowSession.router.drawerOpen = true
-        }
+        // `openDrawer` is applied by RootView once launch has selected the initial chat (see `listRequested`).
         if openSettings {
             windowSession.router.openSettings()
         }
@@ -272,7 +270,7 @@ private struct AppCommands: Commands {
             Button(tr("newChat")) {
                 guard !store.importingHistory, let win = targetWindow else { return }
                 container.windows.markFocused(win)
-                win.router.drawerOpen = false
+                win.router.showChat()
                 win.activeSessionId = nil
                 win.router.focusComposer()
             }

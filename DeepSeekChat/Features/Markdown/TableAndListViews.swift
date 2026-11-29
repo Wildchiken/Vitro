@@ -32,7 +32,6 @@ struct MathBlockView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         rendered
                     }
-                    .excludesDrawerGesture(true)
                 }
                 .transition(.opacity)
             } else if MathSnapshotStore.shared.hasFailed(activeKey) {
@@ -134,7 +133,6 @@ struct TableBlockView: View {
             ScrollView(.horizontal, showsIndicators: true) {
                 tableGrid(expand: false)
             }
-            .excludesDrawerGesture(true)
         }
         .clipShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
         .overlay(

@@ -30,12 +30,12 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertTrue(composer.waitForExistence(timeout: 3))
 
         // DeepThink / Search are always-visible chips; tapping toggles their selected state.
-        let thinkingChip = app.buttons["composer.chip.thinking"]
-        let searchChip = app.buttons["composer.chip.search"]
+        let thinkingChip = chip(app, "composer.chip.thinking")
+        let searchChip = chip(app, "composer.chip.search")
         XCTAssertTrue(thinkingChip.waitForExistence(timeout: 3))
         XCTAssertTrue(searchChip.exists)
-        XCTAssertFalse(thinkingChip.isSelected)
-        XCTAssertFalse(searchChip.isSelected)
+        XCTAssertTrue(waitForSelected(thinkingChip, false))
+        XCTAssertTrue(waitForSelected(searchChip, false))
         XCTAssertTrue(app.buttons["composer.plusMenu"].exists)
 
         thinkingChip.tap()
@@ -54,7 +54,7 @@ final class DeepSeekChatUITests: XCTestCase {
         newChatButton.tap()
         XCTAssertTrue(modelMenu.waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["welcome.greeting"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.buttons["composer.chip.thinking"].exists, "Welcome keeps the same composer card as the chat")
+        XCTAssertTrue(chip(app, "composer.chip.thinking").exists, "Welcome keeps the same composer card as the chat")
     }
 
     /// True when `window`'s navigation bar is titled with a chat containing `title`.
@@ -67,11 +67,16 @@ final class DeepSeekChatUITests: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
+    /// DeepThink / Search chips are system toggles (button style); match them by identifier whatever the
+    /// element type, and read "on" from either the selected trait or the toggle value.
+    private func chip(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
     private func waitForSelected(_ element: XCUIElement, _ selected: Bool, timeout: TimeInterval = 3) -> Bool {
-        let expectation = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "isSelected == %@", NSNumber(value: selected)),
-            object: element
-        )
+        let on = "(isSelected == true OR value == '1' OR value == 1)"
+        let predicate = NSPredicate(format: selected ? on : "NOT \(on)")
+        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
@@ -84,25 +89,23 @@ final class DeepSeekChatUITests: XCTestCase {
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
-    func testDrawerFullTextSearchAndSelect() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone push drawer search test")
+    func testConversationListSearchAndSelect() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone conversation list search test")
         let app = launchApp(extraArgs: ["-previewTheme", "light", "-previewOpenDrawer", "-previewSearchQuery", "质能"])
 
         let header = app.staticTexts["搜索结果 (1)"]
         XCTAssertTrue(header.waitForExistence(timeout: 6))
-        // Drawer has no title bar: search field and new chat share the top row.
-        let searchField = app.textFields["sidebar.searchField"]
-        XCTAssertTrue(searchField.exists)
-        XCTAssertTrue(app.buttons["sidebar.newChatButton"].isHittable)
-        XCTAssertLessThan(abs(searchField.frame.midY - app.buttons["sidebar.newChatButton"].frame.midY), 4)
-        XCTAssertFalse(app.navigationBars["Vitro"].exists)
+        // Native list page: system search field; settings and new chat in the bottom toolbar.
+        XCTAssertTrue(app.searchFields.firstMatch.exists)
+        XCTAssertTrue(app.buttons["sidebar.settingsButton"].exists)
+        XCTAssertTrue(app.buttons["sidebar.newChatButton"].exists)
 
         let matchedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "质能等价")).firstMatch
         XCTAssertTrue(matchedRow.waitForExistence(timeout: 4))
         matchedRow.tap()
 
-        let newChatButton = app.buttons["chat.newChatButton"]
-        XCTAssertTrue(newChatButton.waitForExistence(timeout: 4))
+        // Selecting a result pushes the chat.
+        XCTAssertTrue(app.buttons["chat.newChatButton"].waitForExistence(timeout: 4))
     }
 
     func testSettingsNavigationAndSystemPrompt() throws {
@@ -160,8 +163,12 @@ final class DeepSeekChatUITests: XCTestCase {
         let welcomeTitle = app.staticTexts["欢迎使用 Vitro"]
         XCTAssertTrue(welcomeTitle.waitForExistence(timeout: 6))
 
-        let laterButton = app.buttons["onboarding.laterButton"]
+        // System form sheet: Later and Verify sit in the navigation bar; Verify waits for a key.
+        let laterButton = app.navigationBars.buttons["onboarding.laterButton"]
         XCTAssertTrue(laterButton.exists)
+        let continueButton = app.navigationBars.buttons["onboarding.continueButton"]
+        XCTAssertTrue(continueButton.exists)
+        XCTAssertFalse(continueButton.isEnabled, "Verify stays disabled until a key is entered")
         laterButton.tap()
 
         let dismissed = XCTNSPredicateExpectation(
@@ -180,8 +187,8 @@ final class DeepSeekChatUITests: XCTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone reply action menu test")
         let legacyApp = launchApp(extraArgs: ["-previewTheme", "light", "-previewSessionIndex", "3"])
 
-        let thinkingChip = legacyApp.buttons["composer.chip.thinking"]
-        let searchChip = legacyApp.buttons["composer.chip.search"]
+        let thinkingChip = chip(legacyApp, "composer.chip.thinking")
+        let searchChip = chip(legacyApp, "composer.chip.search")
         XCTAssertTrue(thinkingChip.waitForExistence(timeout: 6))
         XCTAssertTrue(waitForSelected(thinkingChip, true), "Legacy session keeps DeepThink on")
         XCTAssertTrue(waitForSelected(searchChip, true), "Legacy session keeps Search on")
@@ -203,42 +210,39 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertTrue(historyApp.buttons.matching(NSPredicate(format: "label CONTAINS %@", "重新生成")).firstMatch.exists)
     }
 
-    func testIPhoneFullCanvasSwipeDrawerAndCodeBlockPriority() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone full-canvas drawer swipe test")
+    /// Horizontal drags inside a code block scroll the code and never navigate; the system back button goes
+    /// back to the conversation list, and its New chat button opens the welcome screen.
+    func testIPhoneBackToListAndCodeBlockScroll() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone list navigation test")
         let app = launchApp(extraArgs: ["-previewTheme", "light"])
         let codeScroll = app.scrollViews["codeBlock.horizontalScroll"].firstMatch
         XCTAssertTrue(codeScroll.waitForExistence(timeout: 6))
 
         let window = app.windows.firstMatch
-        let windowFrame = window.frame
-        let codeFrame = codeScroll.frame
-        let codeY = min(0.82, max(0.15, (codeFrame.midY - windowFrame.minY) / max(1, windowFrame.height)))
+        let codeY = min(0.82, max(0.15, (codeScroll.frame.midY - window.frame.minY) / max(1, window.frame.height)))
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: codeY))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: codeY)))
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: codeY))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: codeY)))
 
-        let scrollLeftStart = window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: codeY))
-        let scrollLeftEnd = window.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: codeY))
-        scrollLeftStart.press(forDuration: 0.05, thenDragTo: scrollLeftEnd)
+        // The list page is recognised by its navigation bar title. (Flat toolbar icon buttons are not
+        // reliably reported as `isHittable`, so the test does not use them as a page marker.)
+        let listTitle = app.navigationBars["对话"]
+        XCTAssertFalse(listTitle.exists, "Dragging a code block must not leave the chat")
+        XCTAssertTrue(app.buttons["chat.newChatButton"].exists)
 
-        let codeStart = window.coordinate(withNormalizedOffset: CGVector(dx: 0.20, dy: codeY))
-        let codeEnd = window.coordinate(withNormalizedOffset: CGVector(dx: 0.80, dy: codeY))
-        codeStart.press(forDuration: 0.05, thenDragTo: codeEnd)
+        // System back button. (A synthesized edge drag is not recognised as the interactive back swipe,
+        // so the test uses the button; the swipe itself is the same system navigation.)
+        let backButton = app.navigationBars.buttons
+            .matching(NSPredicate(format: "identifier == %@ OR label == %@", "BackButton", "对话")).firstMatch
+        XCTAssertTrue(backButton.waitForExistence(timeout: 3))
+        backButton.tap()
+        XCTAssertTrue(listTitle.waitForExistence(timeout: 4), "Back returns to the conversation list")
 
-        let settingsBtn = app.buttons["sidebar.settingsButton"]
-        XCTAssertFalse(settingsBtn.isHittable)
-
-        let canvasStart = window.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.24))
-        let canvasEnd = window.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.24))
-        canvasStart.press(forDuration: 0.05, thenDragTo: canvasEnd)
-
-        XCTAssertTrue(settingsBtn.waitForExistence(timeout: 4))
-        // The drawer settles with a spring; the new-chat button sits at its trailing edge, so wait it out.
-        XCTAssertTrue(waitForHittable(settingsBtn))
-        // Tap the drawer's new-chat button at its centre and check it really starts a new chat. (A flat
-        // SwiftUI icon button is not always reported as `isHittable`, so test the behaviour instead.)
-        let drawerNewChat = app.buttons["sidebar.newChatButton"]
-        XCTAssertTrue(drawerNewChat.waitForExistence(timeout: 3))
-        drawerNewChat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.staticTexts["welcome.greeting"].waitForExistence(timeout: 4), "Drawer new-chat button must open a new chat")
-        XCTAssertFalse(waitForHittable(settingsBtn, timeout: 1), "The drawer closes after starting a new chat")
+        let listNewChat = app.buttons["sidebar.newChatButton"]
+        XCTAssertTrue(listNewChat.waitForExistence(timeout: 3))
+        listNewChat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["welcome.greeting"].waitForExistence(timeout: 4), "New chat from the list opens the welcome screen")
     }
 
     func testAX3WelcomeLayoutNoTruncation() throws {
@@ -385,8 +389,12 @@ final class DeepSeekChatUITests: XCTestCase {
 
         composer.tap()
         composer.typeText("OriginalUnsentDraft")
-        let originalValue = (composer.value as? String) ?? ""
-        XCTAssertTrue(originalValue.contains("OriginalUnsentDraft"), "Composer should hold user's original text")
+        // Keystrokes can land after `typeText` returns; wait for the value, retype once if it was dropped.
+        if !waitForValue(of: composer, containing: "OriginalUnsentDraft", timeout: 3) {
+            composer.tap()
+            composer.typeText("OriginalUnsentDraft")
+        }
+        XCTAssertTrue(waitForValue(of: composer, containing: "OriginalUnsentDraft", timeout: 3), "Composer should hold user's original text")
 
         // Trigger external deep link while user has unsent text without relaunching the app
         XCUIDevice.shared.system.open(URL(string: "vitro://new?prompt=ExternalLinkPrompt")!)

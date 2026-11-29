@@ -24,7 +24,16 @@ final class AppRouter {
     var sidebarToggleRequest = 0
     var settingsPage: SettingsPage = .root
     /// Compact layout drawer.
-    var drawerOpen = false
+    /// Request to show the conversation list (iPhone: back to the list; iPad: reveal the sidebar).
+    /// RootView consumes it and resets it to false.
+    var listRequested = false
+    /// Incremented to bring the chat forward (iPhone: push the chat over the list).
+    var chatRequest = 0
+
+    func showChat() {
+        listRequested = false
+        chatRequest += 1
+    }
     /// Regular width sidebar collapsed state.
     var sidebarCollapsed = false
     /// Deferred message scroll + highlight target triggered by full-text search jumps.
@@ -56,7 +65,6 @@ final class AppRouter {
 
     func openSettings(_ page: SettingsPage = .root) {
         settingsPage = page
-        drawerOpen = false
         showSettings = true
     }
 

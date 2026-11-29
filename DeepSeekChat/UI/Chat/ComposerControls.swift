@@ -23,7 +23,21 @@ struct ComposerSurfaceModifier: ViewModifier {
     }
 }
 
-/// Toggle chip for DeepThink / Search: tinted when on, quiet outline when off.
+/// Composer's trailing button: filled (`.borderedProminent`) for send / voice / stop, plain bordered while
+/// a recording is transcribing. Non-glass because it sits on the glass composer card.
+struct ComposerPrimaryButtonStyle: ViewModifier {
+    var prominent: Bool
+
+    func body(content: Content) -> some View {
+        if prominent {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(.bordered)
+        }
+    }
+}
+
+/// DeepThink / Search switch: a system `Toggle` in button style (capsule), tinted when on.
 struct CapabilityChip: View {
     var title: String
     var systemImage: String
@@ -32,29 +46,23 @@ struct CapabilityChip: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        Button(action: action) {
+        Toggle(isOn: Binding(get: { isOn }, set: { _ in action() })) {
             // At accessibility sizes both labels can't fit one row; keep the icon (VoiceOver reads the title).
-            Group {
-                if dynamicTypeSize.isAccessibilitySize {
-                    Image(systemName: systemImage)
-                } else {
-                    Label(title, systemImage: systemImage)
-                }
+            if dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: systemImage)
+            } else {
+                Label(title, systemImage: systemImage)
             }
-                .font(.subheadline.weight(.medium))
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .lineLimit(1)
-                .foregroundStyle(isOn ? Color.brandText : Color.secondaryText)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 32)
-                .background(isOn ? Color.toggleOnFill : Color.clear, in: Capsule())
-                .overlay(Capsule().stroke(isOn ? Color.clear : Color.hairline, lineWidth: 0.75))
-                .contentShape(Capsule())
         }
-        .buttonStyle(TactileScaleButtonStyle(scale: 0.96))
-        .hoverEffect(.highlight)
+        .toggleStyle(.button)
+        .buttonBorderShape(.capsule)
+        .controlSize(.small)
+        .font(.subheadline.weight(.medium))
+        .lineLimit(1)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        // Off reads as plain secondary text, on as the tinted filled capsule.
+        .tint(isOn ? Color.brand : Color.secondaryText)
         .accessibilityLabel(title)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

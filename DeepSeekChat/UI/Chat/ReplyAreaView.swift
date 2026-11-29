@@ -23,49 +23,37 @@ struct ReplyAreaView: View {
         if !layout.steps.isEmpty || (message.thinking == true && streaming) {
             let thinking = message.thinking ?? layout.steps.contains { if case .thinking = $0 { true } else { false } }
             let titleActive = streaming && !hasResponse
-            VStack(alignment: .leading, spacing: 8) {
+            Group {
                 if thinking {
-                    if titleActive {
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            titleRow(
-                                ReplyLayoutBuilder.areaTitle(
-                                    layout,
-                                    streaming: streaming,
-                                    now: context.date,
-                                    hasResponse: hasResponse
-                                ),
-                                active: true,
-                                stopped: false
-                            )
+                    // System disclosure: chevron, expanded state and VoiceOver "collapsed/expanded" come from iOS.
+                    DisclosureGroup(isExpanded: Binding(
+                        get: { open },
+                        set: { newValue in
+                            userToggled = true
+                            open = newValue
                         }
-                    } else {
-                        titleRow(
-                            ReplyLayoutBuilder.areaTitle(
-                                layout,
-                                streaming: streaming,
-                                now: Date(),
-                                hasResponse: hasResponse
-                            ),
-                            active: false,
-                            stopped: !streaming && !hasResponse
-                        )
-                    }
-                }
-                if open || !thinking {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(layout.steps.enumerated()), id: \.element.id) { index, step in
-                            StepRow(
-                                step: step,
-                                message: message,
-                                sources: layout.sources,
-                                streaming: streaming,
-                                isLast: index == layout.steps.count - 1
+                    )) {
+                        steps
+                            .padding(.top, DSSpacing.sm)
+                            .padding(.bottom, hasResponse ? DSSpacing.sm : 0)
+                    } label: {
+                        if titleActive {
+                            TimelineView(.periodic(from: .now, by: 1)) { context in
+                                titleText(
+                                    ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: context.date, hasResponse: hasResponse),
+                                    active: true
+                                )
+                            }
+                        } else {
+                            titleText(
+                                ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: Date(), hasResponse: hasResponse),
+                                active: false
                             )
                         }
                     }
-                    .padding(.bottom, (open && hasResponse) ? DSSpacing.sm : 0)
-                    .clipped()
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                    .disclosureGroupStyle(InlineDisclosureStyle())
+                } else {
+                    steps
                 }
             }
             .animation(reduceMotion ? nil : DSMotion.quickSpring, value: open)
@@ -77,26 +65,60 @@ struct ReplyAreaView: View {
         }
     }
 
-    private func titleRow(_ title: String, active: Bool, stopped: Bool) -> some View {
-        Button {
-            userToggled = true
-            withAnimation(reduceMotion ? nil : DSMotion.quickSpring) { open.toggle() }
-        } label: {
-            HStack(spacing: DSSpacing.xxs) {
-                Text(title)
-                    .font(DSFont.meta)
-                    .foregroundStyle(Color.secondaryText)
-                    .shimmering(active)
-                DSIconView(icon: .chevronDown, relativeTo: .footnote, size: 11, weight: .semibold)
-                    .foregroundStyle(Color.secondaryText)
-                    .rotationEffect(.degrees(open ? 0 : -90))
-                    .animation(reduceMotion ? nil : DSMotion.quickSpring, value: open)
+    private func titleText(_ title: String, active: Bool) -> some View {
+        Text(title)
+            .font(DSFont.meta)
+            .foregroundStyle(Color.secondaryText)
+            .shimmering(active)
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(layout.steps.enumerated()), id: \.element.id) { index, step in
+                StepRow(
+                    step: step,
+                    message: message,
+                    sources: layout.sources,
+                    streaming: streaming,
+                    isLast: index == layout.steps.count - 1
+                )
             }
-            .frame(minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .padding(.vertical, -8)
+    }
+}
+
+/// Disclosure with the chevron right after the label ("已思考 4 秒 ›") instead of at the far trailing edge,
+/// which in a chat stream reads as a separate control. Expansion state still comes from `DisclosureGroup`.
+struct InlineDisclosureStyle: DisclosureGroupStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
+                    configuration.isExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: DSSpacing.xxs) {
+                    configuration.label
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.secondaryText)
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, -8)
+            .accessibilityValue(tr(configuration.isExpanded ? "disclosureExpanded" : "disclosureCollapsed"))
+
+            if configuration.isExpanded {
+                configuration.content
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
+        }
     }
 }
 

@@ -385,15 +385,16 @@ struct ChatInputBar: View {
             }
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: buttonIconSize, weight: .medium))
-                .foregroundStyle(voice.state == .idle ? Color.primaryText : Color.tertiaryText)
-                .frame(width: controlCircleSize, height: controlCircleSize)
-                .overlay(Circle().stroke(Color.hairline, lineWidth: 0.75))
-                .frame(width: controlHitSize, height: controlHitSize)
-                .contentShape(Rectangle())
+                .font(.system(size: buttonIconSize * 0.8, weight: .medium))
+                .frame(width: buttonIconSize, height: buttonIconSize)
         }
-        .tint(nil)
-        .hoverEffect(.highlight)
+        .menuStyle(.button)
+        // The composer card is already glass; controls inside it stay non-glass (no glass on glass).
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .tint(Color.primaryText)
+        .frame(width: controlHitSize, height: controlHitSize)
         .disabled(voice.state != .idle)
         .accessibilityLabel(tr("composerMoreOptions"))
         .accessibilityIdentifier("composer.plusMenu")
@@ -462,15 +463,21 @@ struct ChatInputBar: View {
         case let .send(enabled): !enabled
         default: false
         }
+        let tint: Color = switch mode {
+        case .stop: Color.primaryText
+        case .voiceTranscribing: Color.secondaryText
+        default: Color.brand
+        }
         return Button {
             handleTrailingAction(mode)
         } label: {
             trailingActionLabel(for: mode)
-                .frame(width: controlHitSize, height: controlHitSize)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(TactileScaleButtonStyle(scale: 0.92))
-        .hoverEffect(.highlight)
+        .modifier(ComposerPrimaryButtonStyle(prominent: mode != .voiceTranscribing))
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .tint(tint)
+        .frame(width: controlHitSize, height: controlHitSize)
         .disabled(isDisabled)
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: mode)
         .sensoryFeedback(.impact(weight: .light, intensity: 0.8), trigger: sendTrigger)
@@ -490,41 +497,20 @@ struct ChatInputBar: View {
         case .mic: "mic"
         }
 
-        let circleFill: Color = switch mode {
-        case .stop: Color.primaryText
-        case .voiceRecording: Color.brand
-        case .voiceTranscribing: Color.subtleFill
-        case let .send(enabled): enabled ? Color.brand : Color.subtleFill
-        case .mic: Color.clear
-        }
-
-        let iconColor: Color = switch mode {
-        case .stop: Color.chatBackground
-        case .voiceRecording: Color.white
-        case .voiceTranscribing: Color.secondaryText
-        case let .send(enabled): enabled ? Color.white : Color.tertiaryText
-        case .mic: Color.primaryText
-        }
-
         let iconFont: Font = switch mode {
-        case .stop: .system(size: max(13, buttonIconSize * 0.72), weight: .bold)
-        case .send: .system(size: max(16, buttonIconSize * 0.92), weight: .semibold)
-        case .voiceTranscribing: .system(size: max(13, buttonIconSize * 0.72), weight: .semibold)
-        case .voiceRecording, .mic: .system(size: buttonIconSize, weight: .medium)
+        case .stop: .system(size: max(13, buttonIconSize * 0.62), weight: .bold)
+        case .send: .system(size: max(15, buttonIconSize * 0.8), weight: .semibold)
+        case .voiceTranscribing: .system(size: max(13, buttonIconSize * 0.62), weight: .semibold)
+        case .voiceRecording, .mic: .system(size: buttonIconSize * 0.8, weight: .medium)
         }
 
-        ZStack {
-            Circle()
-                .fill(circleFill)
-                .overlay(Circle().stroke(mode == .mic ? Color.hairline : Color.clear, lineWidth: 0.75))
-                .frame(width: controlCircleSize, height: controlCircleSize)
-            Image(systemName: symbolName)
-                .font(iconFont)
-                .foregroundStyle(iconColor)
-                .contentTransition(.symbolEffect(.replace.downUp.byLayer))
-                .symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: mode == .voiceRecording)
-                .symbolEffect(.bounce.up, value: sendTrigger)
-        }
+        // System prominent glass button draws the filled circle, disabled and pressed states.
+        Image(systemName: symbolName)
+            .font(iconFont)
+            .frame(width: buttonIconSize, height: buttonIconSize)
+            .contentTransition(.symbolEffect(.replace.downUp.byLayer))
+            .symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: mode == .voiceRecording)
+            .symbolEffect(.bounce.up, value: sendTrigger)
     }
 
     private func trailingAccessibilityLabel(for mode: TrailingActionMode) -> String {

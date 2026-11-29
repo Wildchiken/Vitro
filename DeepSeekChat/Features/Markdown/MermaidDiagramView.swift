@@ -92,7 +92,6 @@ struct MermaidDiagramView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityIdentifier("mermaid.sourceFallback")
-            .excludesDrawerGesture(true)
         }
     }
 }

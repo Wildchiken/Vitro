@@ -288,7 +288,7 @@ final class WindowRegistry {
         if let action = target.openSessionAction {
             action(sessionId)
         } else {
-            target.router.drawerOpen = false
+            target.router.showChat()
             target.router.showSettings = false
             target.router.showOnboarding = false
             target.activeSessionId = sessionId
@@ -318,7 +318,7 @@ final class WindowRegistry {
             if let search { container.settings.search = search }
             target.router.showSettings = false
             target.router.showOnboarding = false
-            target.router.drawerOpen = false
+            target.router.showChat()
             target.activeSessionId = nil
             if let trimmed = prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty {
                 let targetKey = target.prepareExternalEntryDraftKey(using: container.drafts)

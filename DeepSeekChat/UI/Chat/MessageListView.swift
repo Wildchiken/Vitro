@@ -194,6 +194,15 @@ struct MessageListView: View {
                         await Task.yield()
                         proxy.scrollTo(savedAnchor, anchor: .center)
                     }
+                } else if !streaming, windowSession.router.pendingScrollTarget?.sessionId != session.id {
+                    // On iPhone the chat is pushed onto a stack, so its height changes during the push and
+                    // `defaultScrollAnchor(.bottom)` can settle short of the end on very tall content (largest
+                    // text sizes). Re-anchor once the push has laid out, unless the user already scrolled.
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(80))
+                        guard !userDragging else { return }
+                        proxy.scrollTo("bottom-sentinel", anchor: .bottom)
+                    }
                 }
             }
             .onChange(of: lastId) { oldLastId, newLastId in

@@ -5,7 +5,7 @@ import CoreSpotlight
 #endif
 
 /// Root scene container: manages independent per-window session state (`WindowSessionController`),
-/// per-window presentation (`router` + `toast`), adaptive split view / push drawer navigation,
+/// per-window presentation (`router` + `toast`), system split view navigation (a stack on iPhone),
 /// deep links, Spotlight continuation, and share-extension handoffs.
 struct RootView: View {
     var initialSessionId: String? = nil
@@ -23,6 +23,8 @@ struct RootView: View {
 
     @State private var windowSession = WindowSessionController()
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+    /// iPhone: open on the chat (new or last one); the conversation list is one back-swipe away.
+    @State private var compactColumn: NavigationSplitViewColumn = .detail
     @State private var isPortraitViewport = false
     @State private var didMeasureOrientation = false
     @State private var didBootstrapWindow = false
@@ -37,45 +39,40 @@ struct RootView: View {
 
         let hasModalSheet = router.showSettings || router.showOnboarding || router.sources != nil
 
-        Group {
+        // One system split view for every size class. On iPhone it collapses into a navigation stack:
+        // the conversation list is the root and a chat pushes on top of it (system back button and edge swipe).
+        NavigationSplitView(columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn) {
+            SidebarView(isStackRoot: horizontalSizeClass != .regular) {
+                if horizontalSizeClass != .regular {
+                    compactColumn = .detail
+                } else if isPortraitViewport {
+                    columnVisibility = .detailOnly
+                }
+            }
+            .navigationSplitViewColumnWidth(min: 260, ideal: 296, max: 350)
+        } detail: {
+            NavigationStack { ChatScreen() }
+                .background(Color.chatBackground.ignoresSafeArea())
+        }
+        .navigationSplitViewStyle(.automatic)
+        .onChange(of: router.listRequested, initial: true) { _, open in
+            // "Show the conversation list" request (e.g. `-previewOpenDrawer`, search shortcut).
+            guard open else { return }
+            container.windows.markFocused(windowSession)
+            router.listRequested = false
             if horizontalSizeClass == .regular {
-                NavigationSplitView(columnVisibility: $columnVisibility) {
-                    SidebarView(isSplitSidebar: true) {
-                        if isPortraitViewport {
-                            columnVisibility = .detailOnly
-                        }
-                    }
-                    .navigationSplitViewColumnWidth(min: 260, ideal: 296, max: 350)
-                } detail: {
-                    NavigationStack { ChatScreen(showsDrawerButton: false) }
-                        .background(Color.chatBackground.ignoresSafeArea())
-                }
-                .navigationSplitViewStyle(.automatic)
-                .onChange(of: router.drawerOpen, initial: true) { _, open in
-                    // iPad has no drawer; a drawer-open request (e.g. `-previewOpenDrawer`) shows the sidebar column.
-                    guard open else { return }
-                    router.drawerOpen = false
-                    columnVisibility = .all
-                }
-                .onChange(of: columnVisibility) { _, visibility in
-                    let isDetailOnly = (visibility == .detailOnly)
-                    if router.sidebarCollapsed != isDetailOnly {
-                        router.sidebarCollapsed = isDetailOnly
-                    }
-                    if !isPortraitViewport {
-                        landscapeSidebarPref = isDetailOnly ? "detailOnly" : "all"
-                    }
-                }
+                columnVisibility = .all
             } else {
-                // iPhone: chat-app style push drawer (matches ChatGPT / DeepSeek habits).
-                PushDrawerContainer(isOpen: $router.drawerOpen, disableGestures: hasModalSheet) {
-                    SidebarView(isSplitSidebar: false) {
-                        withAnimation(reduceMotion ? nil : DSMotion.spring) { router.drawerOpen = false }
-                    }
-                } content: {
-                    NavigationStack { ChatScreen(showsDrawerButton: true) }
-                        .background(Color.chatBackground.ignoresSafeArea())
-                }
+                compactColumn = .sidebar
+            }
+        }
+        .onChange(of: columnVisibility) { _, visibility in
+            let isDetailOnly = (visibility == .detailOnly)
+            if router.sidebarCollapsed != isDetailOnly {
+                router.sidebarCollapsed = isDetailOnly
+            }
+            if !isPortraitViewport && horizontalSizeClass == .regular {
+                landscapeSidebarPref = isDetailOnly ? "detailOnly" : "all"
             }
         }
         .focusedSceneValue(\.activeWindowSession, windowSession)
@@ -199,6 +196,14 @@ struct RootView: View {
                         windowSession.activeSessionId = nil
                     }
                 }
+
+                // `-previewOpenDrawer`: show the list. Selecting the initial chat above pushes it on iPhone,
+                // so request the list only after that navigation has run.
+                if initialLaunchEffects?.openDrawer == true {
+                    await Task.yield()
+                    try? await Task.sleep(for: .milliseconds(150))
+                    windowSession.router.listRequested = true
+                }
             }
 
             presentOnboardingIfNeeded()
@@ -241,8 +246,8 @@ struct RootView: View {
         .onChange(of: router.showSettings) { _, open in
             if open { container.windows.markFocused(windowSession) }
         }
-        .onChange(of: router.drawerOpen) { _, open in
-            if open { container.windows.markFocused(windowSession) }
+        .onChange(of: router.chatRequest) { _, _ in
+            if horizontalSizeClass != .regular { compactColumn = .detail }
         }
         .onChange(of: router.deleteTarget) { _, target in
             if target != nil { container.windows.markFocused(windowSession) }
@@ -324,10 +329,8 @@ struct RootView: View {
                         columnVisibility = .all
                     }
                 }
-            } else if !router.drawerOpen {
-                withAnimation(reduceMotion ? nil : DSMotion.spring) {
-                    router.drawerOpen = true
-                }
+            } else {
+                compactColumn = .sidebar
             }
         }
         .onChange(of: router.sidebarToggleRequest) { _, _ in
@@ -336,9 +339,7 @@ struct RootView: View {
                     columnVisibility = (columnVisibility == .detailOnly) ? .all : .detailOnly
                 }
             } else {
-                withAnimation(reduceMotion ? nil : DSMotion.spring) {
-                    router.drawerOpen.toggle()
-                }
+                compactColumn = (compactColumn == .sidebar) ? .detail : .sidebar
             }
         }
     }
@@ -389,7 +390,7 @@ struct RootView: View {
         let router = windowSession.router
         Task { @MainActor in
             await store.initialize()
-            router.drawerOpen = false
+            router.showChat()
             router.showSettings = false
             router.showOnboarding = false
             windowSession.activeSessionId = sessionId
@@ -412,7 +413,7 @@ struct RootView: View {
         let settings = container.settings
         Task { @MainActor in
             await store.initialize()
-            router.drawerOpen = false
+            router.showChat()
             router.showSettings = false
             router.showOnboarding = false
             if let thinking { settings.thinking = thinking }
@@ -485,7 +486,7 @@ struct RootView: View {
 
         if hasPayloadContent {
             windowSession.hasExplicitSessionNavigation = true
-            windowSession.router.drawerOpen = false
+            windowSession.router.showChat()
             windowSession.router.showSettings = false
             windowSession.router.showOnboarding = false
             windowSession.activeSessionId = nil
@@ -538,7 +539,7 @@ struct RootView: View {
 
         Task { @MainActor in
             await store.initialize()
-            router.drawerOpen = false
+            router.showChat()
             switch link {
             case let .newChat(prompt, thinking, search, startVoice):
                 openNewChatInCurrentWindow(prompt: prompt, thinking: thinking, search: search, startVoice: startVoice)
