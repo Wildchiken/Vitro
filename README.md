@@ -17,7 +17,7 @@ English · [简体中文](README_ZH.md)
 - **System**: Share Extension, Widgets, Control Center, Shortcuts, and Spotlight
 - **Data**: Local on-device storage, Keychain API key storage, and archive import/export
 
-<p align="center"><img src="docs/assets/gallery.png" alt="Drawer search, dark reply, and iPad split view" width="100%"></p>
+<p align="center"><img src="docs/assets/gallery.png" alt="Conversation list search, dark reply, and iPad split view" width="100%"></p>
 
 ## Getting Started
 

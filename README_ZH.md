@@ -17,7 +17,7 @@ DeepSeek API 的原生 iPhone / iPad 客户端。SwiftUI 编写，不依赖任�
 - **系统**：分享扩展、小组件、控制中心、快捷指令、Spotlight
 - **数据**：对话保存在本机，API Key 存入钥匙串，支持导入和导出
 
-<p align="center"><img src="docs/assets/gallery_zh.png" alt="抽屉搜索、深色回答与 iPad 分栏" width="100%"></p>
+<p align="center"><img src="docs/assets/gallery_zh.png" alt="对话列表搜索、深色回答与 iPad 分栏" width="100%"></p>
 
 ## 运行
 

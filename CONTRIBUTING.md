@@ -62,7 +62,7 @@ DeepSeekChat/
     Markdown/                 Incremental AST parser, syntax highlighter, offline KaTeX/Mermaid renderer
     Speech/                   `AVAudioEngine` capture/spectrum & 24 kHz PCM audio player
     SystemIntegration/        App Intents, Control Center intents, CoreSpotlight & background continuation
-  UI/                         Root split/drawer shell, chat timeline, composer, onboarding, two-level Settings
+  UI/                         Root split view (a stack on iPhone), chat timeline, composer, onboarding, two-level Settings
   Resources/
     Assets.xcassets/          AppIcon (`Light` / `Dark` / `Tinted`) & semantic colors
     WebRender/                Bundled offline `KaTeX` 0.16.22, KaTeX Fonts & `Mermaid` 11.10.1 assets
