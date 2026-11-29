@@ -157,6 +157,17 @@ enum SharedImageNormalizer {
         return sourceHasAlpha(source)
     }
 
+    /// Web formats pass through untouched unless they exceed `maxDimension` on the long edge; oversized stills are
+    /// downscaled instead (a 48 MP photo or a 9000 px screenshot only slows the upload). GIFs always pass through
+    /// so animation survives.
+    private static func fitsPassthroughDimension(_ source: CGImageSource, typeId: String, maxDimension: Int) -> Bool {
+        if typeId == UTType.gif.identifier { return true }
+        guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return true }
+        let width = (props[kCGImagePropertyPixelWidth] as? Int) ?? 0
+        let height = (props[kCGImagePropertyPixelHeight] as? Int) ?? 0
+        return max(width, height) <= maxDimension
+    }
+
     private static func sourceHasAlpha(_ source: CGImageSource) -> Bool {
         guard let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
             return false
@@ -185,7 +196,8 @@ enum SharedImageNormalizer {
 
             try? fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
 
-            if let typeId, let passthrough = passthroughTypes[typeId], rawSize > 0, rawSize <= maxBytes {
+            if let typeId, let passthrough = passthroughTypes[typeId], rawSize > 0, rawSize <= maxBytes,
+               fitsPassthroughDimension(source, typeId: typeId, maxDimension: maxDimension) {
                 let filename = "\(baseStem).\(passthrough.ext)"
                 let destURL = destinationDirectory.appendingPathComponent("\(UUID().uuidString)-\(filename)")
                 do {
@@ -234,7 +246,8 @@ enum SharedImageNormalizer {
 
             try? fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
 
-            if let typeId, let passthrough = passthroughTypes[typeId], Int64(data.count) <= maxBytes {
+            if let typeId, let passthrough = passthroughTypes[typeId], Int64(data.count) <= maxBytes,
+               fitsPassthroughDimension(source, typeId: typeId, maxDimension: maxDimension) {
                 let filename = "\(baseStem).\(passthrough.ext)"
                 let destURL = destinationDirectory.appendingPathComponent("\(UUID().uuidString)-\(filename)")
                 do {

@@ -196,6 +196,51 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertFalse(app.buttons["composer.plusMenu"].exists)
     }
 
+    // MARK: - Paste attachments
+
+    /// Mixed clipboard (seeded by the app via `-previewPasteboard mixed`): HEIC/TIFF must arrive as JPEG/PNG,
+    /// a PDF as-is, plain text must not become a file, and an undecodable "PNG" is reported without blocking
+    /// the valid items.
+    func testPasteMixedClipboardAttachments() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone composer paste test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light", "-previewPasteboard", "mixed"])
+        XCTAssertTrue(app.buttons["composer.plusMenu"].waitForExistence(timeout: 6))
+
+        pasteFromPlusMenu(app)
+
+        let skippedNotice = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "跳过")).firstMatch
+        XCTAssertTrue(skippedNotice.waitForExistence(timeout: 4), "The unreadable item must be reported")
+
+        let attachments = app.descendants(matching: .any).matching(identifier: "composer.attachment")
+        let arrived = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count >= 2"), object: attachments)
+        XCTAssertEqual(XCTWaiter.wait(for: [arrived], timeout: 10), .completed,
+                       "TIFF and PDF (plus HEIC when available) must be attached, got \(attachments.count)")
+        let labels = attachments.allElementsBoundByIndex.map { $0.label.lowercased() }
+        XCTAssertLessThanOrEqual(labels.count, 3, "Plain text and the broken PNG must not be attached: \(labels)")
+        XCTAssertFalse(labels.contains { $0.contains(".heic") || $0.contains(".tif") },
+                       "HEIC / TIFF must be converted before upload: \(labels)")
+        XCTAssertTrue(labels.contains { $0.contains(".pdf") }, "PDF must be attached: \(labels)")
+    }
+
+    /// A copied web link or plain text is not an attachment: pasting explains that and adds nothing.
+    func testPasteTextOnlyClipboardAddsNothing() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone composer paste test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light", "-previewPasteboard", "link"])
+        XCTAssertTrue(app.buttons["composer.plusMenu"].waitForExistence(timeout: 6))
+
+        pasteFromPlusMenu(app)
+
+        XCTAssertTrue(app.staticTexts["剪贴板里没有可添加的图片或文件"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "composer.attachment").count, 0)
+    }
+
+    private func pasteFromPlusMenu(_ app: XCUIApplication) {
+        app.buttons["composer.plusMenu"].tap()
+        let paste = app.buttons["从剪贴板粘贴"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 3), "The paste entry is always listed")
+        paste.tap()
+    }
+
     func testLegacyThinkingSessionAndReplyMoreMenus() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone reply action menu test")
         let legacyApp = launchApp(extraArgs: ["-previewTheme", "light", "-previewSessionIndex", "3"])

@@ -111,6 +111,11 @@ struct DraftAttachmentsRow: View {
                         }
                 }
             }
+            // Thumbnails carry no text, so VoiceOver (and UI tests) need the file name spelled out.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(statusText.map { "\(attachment.name), \($0)" } ?? attachment.name)
+            .accessibilityAddTraits(attachment.isImage ? .isImage : [])
+            .accessibilityIdentifier("composer.attachment")
             .onTapGesture {
                 if retryable {
                     container.drafts.retry(attachment.id, in: draftKey)

@@ -140,8 +140,12 @@ struct ChatInputBar: View {
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in
-                if let data = image.jpegData(compressionQuality: 0.85) {
-                    add([PendingFile(name: "IMG_\(AttachmentProcessor.timestamp()).jpg", data: data, mimeType: "image/jpeg")])
+                Task {
+                    if let file = await AttachmentProcessor.loadCameraImage(image) {
+                        add([file])
+                    } else {
+                        windowSession.toast.show(tr("fileReadFailed"), style: .error)
+                    }
                 }
             }
             .ignoresSafeArea()
@@ -374,14 +378,14 @@ struct ChatInputBar: View {
             } label: {
                 Label(tr("attachFile"), systemImage: "folder")
             }
-            if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
-                Button {
-                    if windowSession.router.ensureAPIKey() {
-                        Task { await pasteFromClipboard() }
-                    }
-                } label: {
-                    Label(tr("pasteFromClipboard"), systemImage: "doc.on.clipboard")
+            // Always listed: a Menu builds its items once, so a clipboard check here goes stale as soon as the
+            // user copies something in another app. The tap checks type metadata first (no paste prompt).
+            Button {
+                if windowSession.router.ensureAPIKey() {
+                    Task { await pasteFromClipboard() }
                 }
+            } label: {
+                Label(tr("pasteFromClipboard"), systemImage: "doc.on.clipboard")
             }
         } label: {
             Image(systemName: "plus")
@@ -578,87 +582,71 @@ struct ChatInputBar: View {
 
     // MARK: Adding files
 
-    private func add(_ files: [PendingFile]) {
-        guard !files.isEmpty, windowSession.router.ensureAPIKey() else { return }
-        if let error = drafts.addFiles(files, to: draftKey) {
-            windowSession.toast.show(error, style: .error)
+    /// Adds every valid file and reports the ones that were skipped (unsupported, too large, over the count limit),
+    /// instead of rejecting the whole batch because of one bad item.
+    private func add(_ files: [PendingFile], readFailures: Int = 0) {
+        guard windowSession.router.ensureAPIKey() else { return }
+        let result = files.isEmpty
+            ? DraftStore.PartialImportResult(addedCount: 0, rejected: [])
+            : drafts.addFilesAllowingPartial(files, to: draftKey)
+        var skipped = result.rejected
+        skipped += Array(repeating: SharedHandoffSkippedAttachment(filename: tr("attachmentUnnamed"), reason: .unreadable),
+                         count: readFailures)
+        if skipped.isEmpty { return }
+        let summary = SharedAttachmentPolicy.formatSkippedSummary(
+            importedCount: result.addedCount,
+            skipped: skipped,
+            isChinese: settings.locale == .zhCN
+        )
+        if !summary.isEmpty {
+            windowSession.toast.show(summary, style: result.addedCount > 0 ? .info : .error)
         }
     }
 
     /// Photos: keep PNG/JPEG/GIF/WebP as-is; convert HEIC and others to JPEG (HEIC isn't accepted by the API).
     private func addPhotos(_ items: [PhotosPickerItem]) async {
-        let (files, hadFailure) = await AttachmentProcessor.loadPhotos(items)
-        if hadFailure {
-            windowSession.toast.show(tr("fileReadFailed"), style: .error)
-        }
-        add(files)
+        let (files, _) = await AttachmentProcessor.loadPhotos(items)
+        add(files, readFailures: items.count - files.count)
     }
 
     private func addFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         Task {
-            let (files, hadFailure) = await AttachmentProcessor.loadFiles(urls)
-            if hadFailure {
-                windowSession.toast.show(tr("fileReadFailed"), style: .error)
-            }
-            add(files)
+            let (files, _) = await AttachmentProcessor.loadFiles(urls)
+            add(files, readFailures: urls.count - files.count)
         }
     }
 
     /// Drag & drop (iPad / multitasking), like the web drag mask.
     private func addDropped(_ providers: [NSItemProvider]) async {
-        let (files, hadFailure) = await AttachmentProcessor.loadDropped(providers)
-        if hadFailure {
-            windowSession.toast.show(tr("fileReadFailed"), style: .error)
-        }
-        add(files)
+        let (files, _, skippedText) = await AttachmentProcessor.loadDropped(providers)
+        add(files, readFailures: providers.count - skippedText - files.count)
     }
 
     private func pasteFromClipboard() async {
-        let providers = UIPasteboard.general.itemProviders
-        if !providers.isEmpty {
-            let (files, hadFailure) = await AttachmentProcessor.loadDropped(providers)
-            if !files.isEmpty {
-                add(files)
-                return
-            }
-            if hadFailure && !UIPasteboard.general.hasImages {
-                windowSession.toast.show(tr("fileReadFailed"), style: .error)
+        let pasteboard = UIPasteboard.general
+        // Type metadata only: reading the content of another app's copy shows the system paste prompt,
+        // which is pointless when there is nothing to attach.
+        guard AttachmentProcessor.pasteboardHasAttachableContent(pasteboard) else {
+            windowSession.toast.show(tr("pasteNothingToAttach"))
+            return
+        }
+        let providers = pasteboard.itemProviders
+        let (files, _, skippedText) = await AttachmentProcessor.loadDropped(providers)
+        let failures = providers.count - skippedText - files.count
+        if files.isEmpty, pasteboard.hasImages {
+            // Some apps put only an in-memory image on the pasteboard, with no file representation.
+            let images = await AttachmentProcessor.loadPastedImages(pasteboard.images ?? [])
+            if !images.isEmpty {
+                add(images)
                 return
             }
         }
-        let images = UIPasteboard.general.images ?? []
-        if !images.isEmpty {
-            let files: [PendingFile] = images.enumerated().compactMap { index, image in
-                let hasAlpha: Bool = {
-                    guard let alpha = image.cgImage?.alphaInfo else { return false }
-                    switch alpha {
-                    case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly: return true
-                    default: return false
-                    }
-                }()
-                if hasAlpha, let png = image.pngData() {
-                    return PendingFile(
-                        name: "PASTE_\(AttachmentProcessor.timestamp())_\(index + 1).png",
-                        data: png,
-                        mimeType: "image/png",
-                        thumbnail: image
-                    )
-                }
-                guard let data = image.jpegData(compressionQuality: 0.88) else { return nil }
-                return PendingFile(
-                    name: "PASTE_\(AttachmentProcessor.timestamp())_\(index + 1).jpg",
-                    data: data,
-                    mimeType: "image/jpeg",
-                    thumbnail: image
-                )
-            }
-            if files.isEmpty {
-                windowSession.toast.show(tr("fileReadFailed"), style: .error)
-            } else {
-                add(files)
-            }
+        if files.isEmpty, failures == 0 {
+            windowSession.toast.show(tr("pasteNothingToAttach"))
+            return
         }
+        add(files, readFailures: failures)
     }
 }
 

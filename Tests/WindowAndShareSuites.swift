@@ -307,9 +307,7 @@ func testPerWindowNewChatDraftsExternalEntriesAndOnboarding() async throws {
 
 // MARK: - Suite 29: Share Handoff Partial Import, Transparent PNG Preservation & Crash Recovery
 
-func makeTestImageFile(at url: URL, uti: CFString, withAlpha: Bool) throws {
-    let width = 8
-    let height = 8
+func makeTestImageFile(at url: URL, uti: CFString, withAlpha: Bool, width: Int = 8, height: Int = 8) throws {
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     let bitmapInfo = withAlpha
         ? CGImageAlphaInfo.premultipliedLast.rawValue
@@ -410,6 +408,26 @@ func testShareHandoffPartialImportTransparentPNGAndCrashRecovery() throws {
     ))
     try checkEqual(tiffNorm.mimeType, "image/png", "Transparent TIFF must transcode to PNG, never JPEG")
     try check(SharedImageNormalizer.imageHasAlpha(at: tiffNorm.fileURL), "Transcoded transparent image must keep alpha")
+
+    // Oversized web-format stills are downscaled to 4096 px on the long edge instead of passing through.
+    let hugeURL = sourceDir.appendingPathComponent("huge_screenshot.png")
+    try makeTestImageFile(at: hugeURL, uti: UTType.png.identifier as CFString, withAlpha: false, width: 6000, height: 3000)
+    let hugeNorm = try checkNotNil(SharedImageNormalizer.normalizeFile(
+        at: hugeURL,
+        suggestedName: "huge_screenshot.png",
+        fallbackIndex: 12,
+        destinationDirectory: stageDir
+    ))
+    try check(!hugeNorm.copiedOriginal, "A 6000 px PNG must be re-encoded, not copied")
+    let hugeProps = try checkNotNil(
+        CGImageSourceCreateWithURL(hugeNorm.fileURL as CFURL, nil)
+            .flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+    )
+    let hugeWidth = (hugeProps[kCGImagePropertyPixelWidth] as? Int) ?? 0
+    let hugeHeight = (hugeProps[kCGImagePropertyPixelHeight] as? Int) ?? 0
+    try checkEqual(max(hugeWidth, hugeHeight), 4096, "Long edge must be capped at 4096 px")
+    try checkEqual(hugeHeight, 2048, "Aspect ratio must be kept")
+    try check(hugeNorm.filename.hasPrefix("huge_screenshot."), "Downscaled image keeps its name stem")
 
     // 2. Partition 10 images + 1 oversized file (65 MB PDF) + 1 transparent PNG -> keeps 11 valid, explains oversized
     struct CandidateItem {
