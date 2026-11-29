@@ -11,6 +11,8 @@ First public release. Vitro is an unofficial native iPhone and iPad client for D
 ### Added
 
 - **Chat**: streaming replies, DeepThink reasoning with an adjustable thinking effort, web search with cited sources, image and document attachments, voice input, and read-aloud.
+- **Composer**: paste images and files straight into the message field (long-press Paste or ⌘V), drag and drop on iPad, and a hardware-keyboard Return to send. New chats put the cursor in the field right away.
+- **Attachments**: HEIC and TIFF images are converted to JPEG or PNG, images over 4096 px are downscaled before upload, and one unsupported or oversized file no longer blocks the rest of a batch: the valid files are added and the skipped ones are listed.
 - **Branches**: edit a prompt or regenerate a reply, then switch between versions. Model and system prompt can be set per chat.
 - **Reading**: Markdown, syntax-highlighted code blocks, offline KaTeX math, and Mermaid diagrams.
 - **Navigation**: a system split view that becomes a stack on iPhone, with conversation search, pinning, swipe actions, and undo after delete.

@@ -55,7 +55,7 @@ Existing files have not been reformatted in bulk yet, so please keep formatting-
 
 ## Releases & Security
 
-Record user-visible changes under **Unreleased** in [CHANGELOG.md](CHANGELOG.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in public issues.
+Record user-visible changes under **Unreleased** in [CHANGELOG.md](CHANGELOG.md). Before tagging a release, go through [docs/DEVICE_TEST_CHECKLIST.md](docs/DEVICE_TEST_CHECKLIST.md) on a real device: camera, input methods, hardware keyboards and real paste prompts can't be tested in the Simulator. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in public issues.
 
 ## Project Structure
 

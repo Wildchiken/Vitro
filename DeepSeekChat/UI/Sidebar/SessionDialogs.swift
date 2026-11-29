@@ -60,6 +60,8 @@ struct SessionDialogs: ViewModifier {
                         container.chatStore.rename(target.id, title: renameText.trimmingCharacters(in: .whitespacesAndNewlines))
                     }
                 }
+                // An empty title would silently turn the chat into "Untitled".
+                .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .onChange(of: router.renameTarget) { _, target in
                 renameText = target?.title ?? ""

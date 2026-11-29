@@ -70,7 +70,9 @@ final class ToastCenter: ToastPresenting {
         AccessibilityNotification.Announcement(toast.text).post()
         dismissTask?.cancel()
         let id = toast.id
-        let delay: Duration = (toast.link == nil && toast.action == nil) ? .seconds(3.5) : .seconds(5)
+        // Toasts with a button (Undo, a link) stay long enough to reach for; VoiceOver users get twice the time.
+        let base: Double = (toast.link == nil && toast.action == nil) ? 3.5 : 8
+        let delay: Duration = .seconds(UIAccessibility.isVoiceOverRunning ? base * 2 : base)
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, self?.current?.id == id else { return }
