@@ -15,7 +15,7 @@ struct ChatInputBar: View {
     @ScaledMetric(relativeTo: .body) private var rawControlCircleSize: CGFloat = 36
     @ScaledMetric(relativeTo: .body) private var rawControlRowHeight: CGFloat = 40
     @State private var voice = VoiceInputController()
-    @FocusState private var focused: Bool
+    @State private var focused = false
     @State private var sendTrigger = 0
     @State private var micTrigger = 0
 
@@ -114,7 +114,7 @@ struct ChatInputBar: View {
                 missingKeyBar
             } else {
                 if !preservedDraftKeys.isEmpty {
-                    preservedDraftBar
+                    PreservedDraftBar(keys: preservedDraftKeys) { focused = true }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 composerCard
@@ -133,16 +133,16 @@ struct ChatInputBar: View {
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
-            Task { await addPhotos(items) }
+            Task { await intake.addPhotos(items) }
         }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            if case let .success(urls) = result { addFiles(urls) }
+            if case let .success(urls) = result { intake.addFiles(urls) }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in
                 Task {
                     if let file = await AttachmentProcessor.loadCameraImage(image) {
-                        add([file])
+                        intake.add([file])
                     } else {
                         windowSession.toast.show(tr("fileReadFailed"), style: .error)
                     }
@@ -157,6 +157,7 @@ struct ChatInputBar: View {
             if let notice { windowSession.toast.show(notice); voice.notice = nil }
         }
         .onAppear {
+            takePendingFocus()
             voice.configure(client: container.client, settings: container.settings, readAloud: container.readAloud)
             bindVoiceCallback(for: draftKey)
             if settings.hasAPIKey {
@@ -174,8 +175,10 @@ struct ChatInputBar: View {
         }
         .onDisappear { voice.cancel() }
         .onChange(of: windowSession.router.composerFocusRequest) { _, _ in
-            guard settings.hasAPIKey else { return }
-            focused = true
+            takePendingFocus()
+        }
+        .onChange(of: focused) { _, isFocused in
+            if isFocused { windowSession.router.composerFocusPending = false }
         }
         .onChange(of: windowSession.router.voiceInputRequest) { _, _ in
             guard windowSession.router.ensureAPIKey(), voice.state == .idle else { return }
@@ -185,7 +188,7 @@ struct ChatInputBar: View {
         }
         .onDrop(of: [.item], isTargeted: nil) { providers in
             guard settings.hasAPIKey else { return false }
-            Task { await addDropped(providers) }
+            Task { await intake.addDropped(providers) }
             return true
         }
     }
@@ -220,84 +223,6 @@ struct ChatInputBar: View {
             .padding(.bottom, 6)
         }
         .modifier(ComposerSurfaceModifier(isFocused: false))
-    }
-
-    // MARK: - Preserved New-Chat Draft Switcher
-
-    @ViewBuilder
-    private var preservedDraftBar: some View {
-        let keys = preservedDraftKeys
-        if keys.count == 1, let singleKey = keys.first {
-            Button {
-                withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
-                    _ = windowSession.switchToPreservedNewChatDraft(using: drafts)
-                }
-                focused = true
-            } label: {
-                preservedDraftPillLabel(
-                    title: tr("restorePreviousDraft"),
-                    snippet: draftSnippet(for: singleKey)
-                )
-            }
-            .buttonStyle(TactileScaleButtonStyle(scale: 0.97))
-            .accessibilityIdentifier("composer.restoreDraftButton")
-        } else if keys.count > 1 {
-            Menu {
-                ForEach(Array(keys.enumerated().reversed()), id: \.element) { index, key in
-                    Button {
-                        withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
-                            _ = windowSession.switchToPreservedNewChatDraft(at: index, using: drafts)
-                        }
-                        focused = true
-                    } label: {
-                        Text(draftSnippet(for: key))
-                    }
-                }
-            } label: {
-                preservedDraftPillLabel(
-                    title: tr("savedDraftsCount", ["count": String(keys.count)]),
-                    snippet: draftSnippet(for: keys.last ?? "")
-                )
-            }
-            .tint(nil)
-            .accessibilityIdentifier("composer.restoreDraftButton")
-        }
-    }
-
-    private func preservedDraftPillLabel(title: String, snippet: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.uturn.backward")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Color.brandText)
-            Text(title)
-                .font(DSFont.caption.weight(.semibold))
-                .foregroundStyle(Color.brandText)
-                .lineLimit(1)
-            if !snippet.isEmpty {
-                Text("· \(snippet)")
-                    .font(DSFont.caption)
-                    .foregroundStyle(Color.secondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 30)
-        .background(Color.elevatedFill, in: Capsule())
-        .overlay(Capsule().stroke(Color.hairline, lineWidth: 0.75))
-    }
-
-    private func draftSnippet(for key: String) -> String {
-        let saved = drafts.draft(for: key)
-        let trimmed = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "\n", with: " ")
-        if !trimmed.isEmpty {
-            return String(trimmed.prefix(32))
-        }
-        if !saved.attachments.isEmpty {
-            return tr("savedDraftAttachmentsOnly", ["count": String(saved.attachments.count)])
-        }
-        return ""
     }
 
     // MARK: - Capability Chips (always visible, like the toggles in mainstream chat apps)
@@ -382,7 +307,7 @@ struct ChatInputBar: View {
             // user copies something in another app. The tap checks type metadata first (no paste prompt).
             Button {
                 if windowSession.router.ensureAPIKey() {
-                    Task { await pasteFromClipboard() }
+                    Task { await intake.pasteFromClipboard() }
                 }
             } label: {
                 Label(tr("pasteFromClipboard"), systemImage: "doc.on.clipboard")
@@ -440,24 +365,20 @@ struct ChatInputBar: View {
             }
             .frame(minHeight: 40)
         case .idle:
-            TextField(tr("chatInputPlaceholderChat"), text: text, axis: .vertical)
-                .lineLimit(1...6)
-                .font(DSFont.body)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .foregroundStyle(Color.primaryText)
-                .tint(Color.brand)
-                .focused($focused)
-                .accessibilityIdentifier("composer.textField")
-                .padding(.vertical, 10)
-                .frame(minHeight: controlRowHeight)
-                .submitLabel(.return)
-                .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) { return .ignored }
-                    guard press.modifiers.isEmpty || press.modifiers.contains(.command) else { return .ignored }
-                    guard canSend && voice.state == .idle else { return .ignored }
+            ComposerTextView(
+                text: text,
+                isFocused: $focused,
+                placeholder: tr("chatInputPlaceholderChat"),
+                onSubmit: {
+                    guard canSend && voice.state == .idle else { return false }
                     send()
-                    return .handled
+                    return true
+                },
+                onPasteAttachments: { providers in
+                    Task { await intake.addDropped(providers) }
                 }
+            )
+            .frame(minHeight: controlRowHeight)
         }
     }
 
@@ -552,6 +473,17 @@ struct ChatInputBar: View {
         }
     }
 
+    /// The request stays pending until focus really lands (see `onChange(of: focused)`): switching chats can swap
+    /// this composer for a new instance, and the outgoing one must not use up the request.
+    private func takePendingFocus() {
+        guard windowSession.router.composerFocusPending else { return }
+        guard settings.hasAPIKey else {
+            windowSession.router.composerFocusPending = false
+            return
+        }
+        focused = true
+    }
+
     private func bindVoiceCallback(for targetDraftKey: String) {
         voice.onAutoTranscript = { transcript in
             appendTranscript(transcript, for: targetDraftKey)
@@ -580,73 +512,8 @@ struct ChatInputBar: View {
         }
     }
 
-    // MARK: Adding files
-
-    /// Adds every valid file and reports the ones that were skipped (unsupported, too large, over the count limit),
-    /// instead of rejecting the whole batch because of one bad item.
-    private func add(_ files: [PendingFile], readFailures: Int = 0) {
-        guard windowSession.router.ensureAPIKey() else { return }
-        let result = files.isEmpty
-            ? DraftStore.PartialImportResult(addedCount: 0, rejected: [])
-            : drafts.addFilesAllowingPartial(files, to: draftKey)
-        var skipped = result.rejected
-        skipped += Array(repeating: SharedHandoffSkippedAttachment(filename: tr("attachmentUnnamed"), reason: .unreadable),
-                         count: readFailures)
-        if skipped.isEmpty { return }
-        let summary = SharedAttachmentPolicy.formatSkippedSummary(
-            importedCount: result.addedCount,
-            skipped: skipped,
-            isChinese: settings.locale == .zhCN
-        )
-        if !summary.isEmpty {
-            windowSession.toast.show(summary, style: result.addedCount > 0 ? .info : .error)
-        }
-    }
-
-    /// Photos: keep PNG/JPEG/GIF/WebP as-is; convert HEIC and others to JPEG (HEIC isn't accepted by the API).
-    private func addPhotos(_ items: [PhotosPickerItem]) async {
-        let (files, _) = await AttachmentProcessor.loadPhotos(items)
-        add(files, readFailures: items.count - files.count)
-    }
-
-    private func addFiles(_ urls: [URL]) {
-        guard !urls.isEmpty else { return }
-        Task {
-            let (files, _) = await AttachmentProcessor.loadFiles(urls)
-            add(files, readFailures: urls.count - files.count)
-        }
-    }
-
-    /// Drag & drop (iPad / multitasking), like the web drag mask.
-    private func addDropped(_ providers: [NSItemProvider]) async {
-        let (files, _, skippedText) = await AttachmentProcessor.loadDropped(providers)
-        add(files, readFailures: providers.count - skippedText - files.count)
-    }
-
-    private func pasteFromClipboard() async {
-        let pasteboard = UIPasteboard.general
-        // Type metadata only: reading the content of another app's copy shows the system paste prompt,
-        // which is pointless when there is nothing to attach.
-        guard AttachmentProcessor.pasteboardHasAttachableContent(pasteboard) else {
-            windowSession.toast.show(tr("pasteNothingToAttach"))
-            return
-        }
-        let providers = pasteboard.itemProviders
-        let (files, _, skippedText) = await AttachmentProcessor.loadDropped(providers)
-        let failures = providers.count - skippedText - files.count
-        if files.isEmpty, pasteboard.hasImages {
-            // Some apps put only an in-memory image on the pasteboard, with no file representation.
-            let images = await AttachmentProcessor.loadPastedImages(pasteboard.images ?? [])
-            if !images.isEmpty {
-                add(images)
-                return
-            }
-        }
-        if files.isEmpty, failures == 0 {
-            windowSession.toast.show(tr("pasteNothingToAttach"))
-            return
-        }
-        add(files, readFailures: failures)
+    private var intake: ComposerAttachmentIntake {
+        ComposerAttachmentIntake(container: container, windowSession: windowSession, draftKey: draftKey)
     }
 }
 

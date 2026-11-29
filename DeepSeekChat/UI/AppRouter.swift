@@ -19,6 +19,9 @@ final class AppRouter {
     var showOnboarding = false
     var showNotificationPrimer = false
     var composerFocusRequest = 0
+    /// Set with `composerFocusRequest`; cleared by the composer that takes focus. Covers requests made before the
+    /// composer exists (on iPhone, "new chat" pushes the chat screen first).
+    var composerFocusPending = false
     var voiceInputRequest = 0
     var sidebarSearchFocusRequest = 0
     var sidebarToggleRequest = 0
@@ -70,6 +73,7 @@ final class AppRouter {
 
     func focusComposer() {
         composerFocusRequest += 1
+        composerFocusPending = true
     }
 
     func requestVoiceInput() {

@@ -136,6 +136,7 @@ struct SidebarView: View {
         windowSession.activeSessionId = nil
         store.setLastActiveFallback(nil)
         onSelect()
+        windowSession.router.focusComposer()
     }
 
     private var footerDetail: String? {

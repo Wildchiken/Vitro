@@ -187,7 +187,9 @@ struct DeepSeekChatApp: App {
         if args.contains("-previewEmptySessions") { config.emptySessions = true }
         if let idx = args.firstIndex(of: "-previewPasteboard"), idx + 1 < args.count {
             // UI tests: the test runner cannot reliably write the system pasteboard, so the app seeds it itself.
-            PreviewFixtures.seedPasteboard(args[idx + 1])
+            // Deferred: rendering images with UIKit during App init breaks the accent color from the asset catalog.
+            let fixture = args[idx + 1]
+            DispatchQueue.main.async { PreviewFixtures.seedPasteboard(fixture) }
         }
         if args.contains("-previewThinking") { config.forceThinking = true }
         if args.contains("-previewShowcase") { config.showcase = true }

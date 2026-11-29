@@ -234,6 +234,39 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "composer.attachment").count, 0)
     }
 
+    /// The system Paste in the text field's edit menu takes images and files, like ⌘V.
+    func testLongPressPasteAttachesImagesInComposer() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone composer paste test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light", "-previewPasteboard", "mixed"])
+        let field = app.textViews["composer.textField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        field.tap()
+        field.press(forDuration: 1.0)
+        let paste = app.menuItems["Paste"].exists ? app.menuItems["Paste"] : app.menuItems["粘贴"]
+        XCTAssertTrue(paste.waitForExistence(timeout: 3), "Edit menu must offer Paste for an image clipboard")
+        paste.tap()
+
+        let attachments = app.descendants(matching: .any).matching(identifier: "composer.attachment")
+        let arrived = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count >= 2"), object: attachments)
+        XCTAssertEqual(XCTWaiter.wait(for: [arrived], timeout: 10), .completed)
+        XCTAssertEqual(field.value as? String ?? "", "", "Images must not paste as text into the field")
+        let labels = attachments.allElementsBoundByIndex.map { $0.label }
+        XCTAssertTrue(labels.allSatisfy { $0.hasPrefix("Pasted_") }, "Unnamed pastes get readable names: \(labels)")
+    }
+
+    /// Starting a new chat puts the cursor in the composer right away.
+    func testNewChatFocusesComposer() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone composer focus test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light"])
+        let newChat = chatNewChat(app)
+        XCTAssertTrue(newChat.waitForExistence(timeout: 6))
+        newChat.tap()
+        // Keyboard focus rather than `app.keyboards`: with a hardware keyboard attached no software keyboard shows.
+        let field = app.textViews["composer.textField"]
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 4), .completed, "Composer must be focused for a new chat")
+    }
+
     private func pasteFromPlusMenu(_ app: XCUIApplication) {
         app.buttons["composer.plusMenu"].tap()
         let paste = app.buttons["从剪贴板粘贴"]

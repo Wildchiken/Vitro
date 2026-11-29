@@ -148,12 +148,14 @@ enum AttachmentProcessor {
         var files: [PendingFile] = []
         var hadFailure = false
         var skippedText = 0
+        let stamp = timestamp()
         for (index, provider) in providers.enumerated() {
             guard let type = attachableType(for: provider) else {
                 skippedText += 1
                 continue
             }
-            let suggestedName = provider.suggestedName
+            // Pasteboard items usually carry no name; without one the file would show its random temp-file name.
+            let suggestedName = provider.suggestedName ?? "Pasted_\(stamp)_\(index + 1)"
             let file: PendingFile? = await withCheckedContinuation { continuation in
                 provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
                     // The URL is only valid inside this callback, which runs on a background queue.
@@ -162,9 +164,9 @@ enum AttachmentProcessor {
                         return
                     }
                     var name = suggestedName
-                    if let base = name, AttachmentRules.fileExtension(base).isEmpty || !AttachmentRules.isAccepted(base),
-                       let ext = type.preferredFilenameExtension, url.pathExtension.isEmpty {
-                        name = base + "." + ext
+                    if url.pathExtension.isEmpty, let ext = type.preferredFilenameExtension,
+                       AttachmentRules.fileExtension(name).isEmpty || !AttachmentRules.isAccepted(name) {
+                        name += "." + ext
                     }
                     continuation.resume(returning: loadFile(at: url, suggestedName: name, index: index))
                 }

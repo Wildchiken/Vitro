@@ -156,6 +156,7 @@ struct ChatScreen: View {
                         container.readAloud.stop()
                         windowSession.activeSessionId = nil
                         store.setLastActiveFallback(nil)
+                        windowSession.router.focusComposer()
                     } label: {
                         Image(systemName: "square.and.pencil")
                             .foregroundStyle(store.importingHistory ? Color.tertiaryText : Color.primaryText)
