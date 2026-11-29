@@ -94,12 +94,14 @@ struct AccountAPISettingsDetailView: View {
                             if settings.hasAPIKey && viewModel.keyError == nil { editingKey = false }
                         }
                     } label: {
-                        LabeledContent {
+                        // Plain HStack (not LabeledContent) so the title follows the
+                        // button tint and dims like any system button when disabled.
+                        HStack {
+                            Text(tr(viewModel.verifyingKey ? "apiKeyVerifying" : (settings.hasAPIKey ? "save" : "confirm")))
+                            Spacer()
                             if viewModel.verifyingKey {
                                 ProgressView().controlSize(.small)
                             }
-                        } label: {
-                            Text(tr(viewModel.verifyingKey ? "apiKeyVerifying" : (settings.hasAPIKey ? "save" : "confirm")))
                         }
                     }
                     .disabled(viewModel.verifyingKey || viewModel.apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -138,7 +140,6 @@ struct AccountAPISettingsDetailView: View {
             Section {
                 HStack(spacing: 6) {
                     TextField(APIConfig.defaultBaseURL, text: $settings.apiBaseURL)
-                        .font(.callout)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -163,15 +164,13 @@ struct AccountAPISettingsDetailView: View {
                         .accessibilityLabel(tr("clear"))
                     }
                 }
-                .padding(.horizontal, DSSpacing.md)
-                .padding(.vertical, DSSpacing.sm)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
-                .listRowInsets(EdgeInsets(top: DSSpacing.md, leading: DSSpacing.lg, bottom: DSSpacing.md, trailing: DSSpacing.lg))
 
                 Button {
                     Task { await viewModel.testConnection() }
                 } label: {
-                    LabeledContent {
+                    HStack {
+                        Text(tr("testConnection"))
+                        Spacer()
                         if viewModel.testingConnection {
                             ProgressView().controlSize(.small)
                         } else if let connectionStatus = viewModel.connectionStatus {
@@ -183,8 +182,6 @@ struct AccountAPISettingsDetailView: View {
                             .font(.footnote)
                             .foregroundStyle(connectionStatus.isError ? Color.errorText : Color.successText)
                         }
-                    } label: {
-                        Text(tr("testConnection"))
                     }
                 }
                 .disabled(!settings.hasAPIKey || viewModel.testingConnection)
@@ -194,7 +191,6 @@ struct AccountAPISettingsDetailView: View {
                     viewModel.connectionStatus = nil
                 } label: {
                     Text(tr("apiBaseURLReset"))
-                        .foregroundStyle(isDefaultEndpoint ? Color.tertiaryText : Color.brandText)
                 }
                 .disabled(isDefaultEndpoint)
 

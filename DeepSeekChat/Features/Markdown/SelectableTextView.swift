@@ -187,7 +187,8 @@ struct SelectableAttributedText: UIViewRepresentable {
             }
             guard !extras.isEmpty else { return nil }
             let messageGroup = UIMenu(title: "", options: .displayInline, children: extras)
-            return UIMenu(children: suggestedActions + [messageGroup])
+            // Message actions first, so Edit / Copy full message are on the first page of the edit menu.
+            return UIMenu(children: [messageGroup] + suggestedActions)
         }
     }
 }

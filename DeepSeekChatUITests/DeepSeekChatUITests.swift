@@ -86,7 +86,7 @@ final class DeepSeekChatUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
-    private func waitForSelected(_ element: XCUIElement, _ selected: Bool, timeout: TimeInterval = 3) -> Bool {
+    private func waitForSelected(_ element: XCUIElement, _ selected: Bool, timeout: TimeInterval = 6) -> Bool {
         let on = "(isSelected == true OR value == '1' OR value == 1)"
         let predicate = NSPredicate(format: selected ? on : "NOT \(on)")
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)

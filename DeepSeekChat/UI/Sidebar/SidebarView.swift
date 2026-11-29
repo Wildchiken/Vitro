@@ -169,10 +169,13 @@ struct SidebarView: View {
             ProgressView(tr("sessionLoading"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if store.sessions.isEmpty {
-            Text(tr("noSessionsYet"))
-                .font(DSFont.rowTitle)
-                .foregroundStyle(Color.secondaryText)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ContentUnavailableView {
+                Label(tr("noSessionsYet"), systemImage: "bubble.left.and.bubble.right")
+            } description: {
+                Text(tr("noSessionsHint"))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemGroupedBackground))
         } else if isSearchActive && filtered.isEmpty && !store.isSearching {
             ContentUnavailableView.search(text: query)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -376,6 +379,7 @@ struct SidebarView: View {
         } label: {
             Label(tr("delete"), systemImage: "trash")
         }
+        .tint(.red) // the app-wide brand tint would otherwise paint delete blue
         Button {
             container.windows.markFocused(windowSession)
             router.renameTarget = session

@@ -21,7 +21,7 @@ struct ReplyAreaView: View {
 
     var body: some View {
         if !layout.steps.isEmpty || (message.thinking == true && streaming) {
-            let thinking = message.thinking ?? layout.steps.contains { if case .thinking = $0 { true } else { false } }
+            let thinking = message.thinking == true || layout.steps.contains { if case .thinking = $0 { true } else { false } }
             let titleActive = streaming && !hasResponse
             Group {
                 if thinking {

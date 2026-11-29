@@ -275,9 +275,10 @@ struct RootView: View {
                 presentOnboardingIfNeeded()
                 if container.windows.isPreferred(windowSession) {
                     let notifications = container.notifications
-                    Task { [weak windowSession] in
+                    let session = windowSession
+                    Task { [weak session] in
                         if await notifications.shouldShowPrimerOnForegroundReturn() {
-                            windowSession?.router.showNotificationPrimer = true
+                            session?.router.showNotificationPrimer = true
                         }
                     }
                     importPendingShareHandoffsIfNeeded()
