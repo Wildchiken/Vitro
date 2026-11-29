@@ -392,7 +392,7 @@ struct ChatInputBar: View {
         // The composer card is already glass; controls inside it stay non-glass (no glass on glass).
         .buttonStyle(.bordered)
         .buttonBorderShape(.circle)
-        .controlSize(.large)
+        .controlSize(.regular)
         .tint(Color.primaryText)
         .frame(width: controlHitSize, height: controlHitSize)
         .disabled(voice.state != .idle)
@@ -475,7 +475,7 @@ struct ChatInputBar: View {
         }
         .modifier(ComposerPrimaryButtonStyle(prominent: mode != .voiceTranscribing))
         .buttonBorderShape(.circle)
-        .controlSize(.large)
+        .controlSize(.regular)
         .tint(tint)
         .frame(width: controlHitSize, height: controlHitSize)
         .disabled(isDisabled)
