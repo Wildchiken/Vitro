@@ -28,7 +28,7 @@ Scripts share `build/ModuleCache` and should be executed sequentially:
 # Fast full Swift type-check across the main target
 ./scripts/typecheck.sh
 
-# Headless macOS pure-Swift unit test suite (30 suites)
+# Headless macOS pure-Swift unit test suite (36 suites)
 ./scripts/test.sh
 
 # Full unsigned iOS Simulator build (app + Share Extension + Widgets Extension)
@@ -39,6 +39,23 @@ Scripts share `build/ModuleCache` and should be executed sequentially:
 ```
 
 `.github/workflows/ci.yml` configures `test.sh`, `typecheck.sh`, and `build.sh` for pushes and PRs. It requires a runner image with Xcode 27.x and has not yet been validated on GitHub-hosted runners.
+
+`uitest.sh` is not part of CI: it takes about 15 minutes and creates its own iPhone and iPad Simulators. Run it locally before opening a PR that touches `UI/`, and run nothing else in parallel, because a busy machine can make the test runner time out while it starts ("Timed out waiting for AX loaded notification"). If that happens, rerun it.
+
+## Code Style
+
+The repository ships a [`.swift-format`](.swift-format) configuration for the `swift-format` tool bundled with Xcode (4-space indentation, 140-column lines). Format the files you change:
+
+```sh
+xcrun swift-format format -i path/to/File.swift
+xcrun swift-format lint path/to/File.swift
+```
+
+Existing files have not been reformatted in bulk yet, so please keep formatting-only changes to untouched code out of feature PRs. `scripts/typecheck.sh` should stay free of compiler warnings.
+
+## Releases & Security
+
+Record user-visible changes under **Unreleased** in [CHANGELOG.md](CHANGELOG.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), not in public issues.
 
 ## Project Structure
 
@@ -68,7 +85,7 @@ DeepSeekChat/
     WebRender/                Bundled offline `KaTeX` 0.16.22, KaTeX Fonts & `Mermaid` 11.10.1 assets
 DeepSeekShareExtension/       iOS Share Sheet extension with App Group file & text handoff
 DeepSeekWidgetsExtension/     Home/Lock Screen widgets & iOS 18 Control Center controls
-Tests/                        Headless 30-suite pure-Swift test runner
+Tests/                        Headless 36-suite pure-Swift test runner
 DeepSeekChatUITests/          iPhone & iPad XCUITest regression suite
 ```
 

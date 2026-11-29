@@ -35,4 +35,4 @@ No backend server and no developer-side data collection or analytics. Your API k
 
 ## Contributing & License
 
-See [CONTRIBUTING](CONTRIBUTING.md) for development details. Licensed under [MIT](LICENSE), partially ported from [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo); see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) for bundled assets.
+See [CONTRIBUTING](CONTRIBUTING.md) for development details, [CHANGELOG](CHANGELOG.md) for release notes, and [SECURITY](SECURITY.md) to report a vulnerability. Licensed under [MIT](LICENSE), partially ported from [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo); see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) for bundled assets.

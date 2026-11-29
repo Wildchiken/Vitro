@@ -35,4 +35,4 @@ DeepSeek API 的原生 iPhone / iPad 客户端。SwiftUI 编写，不依赖任�
 
 ## 参与和许可
 
-开发说明见 [CONTRIBUTING](CONTRIBUTING.md)。代码采用 [MIT](LICENSE) 许可，部分移植自 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)，其余见[第三方声明](THIRD_PARTY_NOTICES.md)。
+开发说明见 [CONTRIBUTING](CONTRIBUTING.md)，版本记录见 [CHANGELOG](CHANGELOG.md)，安全问题请按 [SECURITY](SECURITY.md) 私下报告。代码采用 [MIT](LICENSE) 许可，部分移植自 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)，其余见[第三方声明](THIRD_PARTY_NOTICES.md)。
