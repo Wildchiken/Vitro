@@ -70,6 +70,8 @@ struct SidebarView: View {
             if let initial = router.initialSidebarSearchQuery {
                 router.initialSidebarSearchQuery = nil
                 query = initial
+                // Show the field as active, as after typing, so the query stays visible and editable.
+                isSearchPresented = true
                 store.updateSearchQuery(initial, debounce: .zero)
             }
         }

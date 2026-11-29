@@ -15,7 +15,6 @@ struct ChatScreen: View {
     @Environment(\.windowSession) private var windowSession
     @State private var exportedFile: ExportedChatFile?
     @State private var exportTempDir: URL?
-    @State private var screenWidth: CGFloat = 393
 #if DEBUG
     @State private var debugRemoteImageRequests = RemoteImageLoader.shared.debugRequestCount
 #endif
@@ -35,18 +34,6 @@ struct ChatScreen: View {
     private var currentSummary: SessionSummary? {
         guard let id = activeSessionId else { return nil }
         return store.sessions.first { $0.id == id }
-    }
-
-    private func modelChoices(for sessionId: String?) -> [String] {
-        var result = AppSettings.presetModels
-        for item in settings.availableModels where !result.contains(item) {
-            result.append(item)
-        }
-        let current = store.resolvedModel(for: sessionId)
-        if !result.contains(current) {
-            result.append(current)
-        }
-        return result
     }
 
     var body: some View {
@@ -77,9 +64,6 @@ struct ChatScreen: View {
         .onGeometryChange(for: CGSize.self) { proxy in
             CGSize(width: proxy.size.width, height: proxy.frame(in: .global).minY)
         } action: { size in
-            if abs(screenWidth - size.width) > 1, size.width > 0 {
-                screenWidth = size.width
-            }
             if abs(router.topChromeBottomY - size.height) > 0.5 {
                 router.topChromeBottomY = size.height
             }
@@ -123,8 +107,19 @@ struct ChatScreen: View {
                 AccessibilityNotification.Announcement(tr("sessionSaveFailed")).post()
             }
         }
-        .navigationTitle(sessionId == nil ? tr("appTitle") : title)
+        .navigationTitle(sessionId == nil ? tr("newChatTitle") : title)
         .navigationBarTitleDisplayMode(.inline)
+        // System title menu: the model (also shown as the subtitle) and the conversation's own actions
+        // (rename, pin, system prompt, export, delete). Keeping them here leaves the trailing side with only
+        // New chat, which long titles can no longer push into the overflow menu.
+        .toolbarTitleMenu {
+            modelMenuItems(sessionId: sessionId)
+            if let sessionId {
+                Divider()
+                conversationMenuItems(sessionId: sessionId)
+            }
+        }
+        .modifier(ModelSubtitle(text: AppSettings.modelDisplayInfo(for: store.resolvedModel(for: sessionId)).shortName))
         .sheet(item: $exportedFile, onDismiss: {
             cleanupExportTempDir()
         }) { item in
@@ -132,18 +127,9 @@ struct ChatScreen: View {
                 .ignoresSafeArea()
         }
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                modelMenuTitle(sessionId: sessionId)
-            }
 
             if sessionId == nil {
-                // Same two-button capsule as in a conversation, dimmed: the top bar keeps one shape
-                // whether or not a chat is open.
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {} label: { Image(systemName: "ellipsis") }
-                        .disabled(true)
-                        .accessibilityLabel(tr("conversationActions"))
-                }
+                // Same single button as in a conversation, dimmed, so the top bar keeps its shape.
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {} label: { Image(systemName: "square.and.pencil") }
                         .disabled(true)
@@ -162,18 +148,6 @@ struct ChatScreen: View {
                         .accessibilityLabel(tr("share"))
                         .accessibilityIdentifier("chat.shareButton")
                     }
-                }
-
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        conversationMenuItems(sessionId: sessionId)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .foregroundStyle(Color.primaryText)
-                    }
-                    .tint(nil)
-                    .accessibilityLabel(tr("conversationActions"))
-                    .accessibilityIdentifier("chat.moreMenu")
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
@@ -239,59 +213,35 @@ struct ChatScreen: View {
         .accessibilityIdentifier("chat.notificationPrimer")
     }
 
-    private func principalMaxWidth(hasSession: Bool) -> CGFloat {
-        if sizeClass == .regular {
-            return min(380, max(180, screenWidth - 360))
+    /// Models offered for this chat: presets, models the API reported, and the current one.
+    private func modelChoices(for sessionId: String?) -> [String] {
+        var result = AppSettings.presetModels
+        for item in settings.availableModels where !result.contains(item) {
+            result.append(item)
         }
-        return hasSession ? max(100, screenWidth - 252) : max(160, screenWidth - 136)
+        let current = store.resolvedModel(for: sessionId)
+        if !result.contains(current) {
+            result.append(current)
+        }
+        return result
     }
 
-    private func modelMenuTitle(sessionId: String?) -> some View {
-        let activeModel = store.resolvedModel(for: sessionId)
-        let info = AppSettings.modelDisplayInfo(for: activeModel)
-        let activeName = info.name
-        let hasSession = sessionId != nil
-        let maxW = principalMaxWidth(hasSession: hasSession)
-
-        return Menu {
-            Picker(tr("switchModel"), selection: Binding(
-                get: { store.resolvedModel(for: sessionId) },
-                set: { newModel in
-                    if let sessionId {
-                        store.setSessionModel(sessionId, model: newModel)
-                    } else {
-                        settings.model = newModel
-                    }
-                }
-            )) {
-                ForEach(modelChoices(for: sessionId), id: \.self) { id in
-                    Text(AppSettings.modelDisplayInfo(for: id).name).tag(id)
+    @ViewBuilder
+    private func modelMenuItems(sessionId: String?) -> some View {
+        Picker(tr("switchModel"), selection: Binding(
+            get: { store.resolvedModel(for: sessionId) },
+            set: { newModel in
+                if let sessionId {
+                    store.setSessionModel(sessionId, model: newModel)
+                } else {
+                    settings.model = newModel
                 }
             }
-        } label: {
-            // One line only: the model is the title; the chat's own title lives in the drawer.
-            HStack(spacing: 4) {
-                Text(info.shortName)
-                    .font(DSFont.navTitle)
-                    .foregroundStyle(Color.primaryText)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .imageScale(.small)
-                    .foregroundStyle(Color.secondaryText)
+        )) {
+            ForEach(modelChoices(for: sessionId), id: \.self) { id in
+                Text(AppSettings.modelDisplayInfo(for: id).name).tag(id)
             }
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            .frame(maxWidth: maxW)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .frame(maxWidth: maxW)
-        .tint(nil)
-        .sensoryFeedback(.selection, trigger: activeModel)
-        // The chat title is no longer shown here, so VoiceOver reads only what is on screen.
-        .accessibilityLabel(activeName)
-        .accessibilityHint(tr("switchModel"))
-        .accessibilityIdentifier("chat.modelMenu")
     }
 
     @ViewBuilder
@@ -500,4 +450,17 @@ struct CompactWelcomeView: View {
 @MainActor
 func dismissKeyboard() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
+
+/// Shows the current model under the chat title (system navigation subtitle, iOS 26 and later).
+private struct ModelSubtitle: ViewModifier {
+    var text: String
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.navigationSubtitle(text)
+        } else {
+            content
+        }
+    }
 }

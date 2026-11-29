@@ -18,11 +18,13 @@ final class DeepSeekChatUITests: XCTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone composer smoke test")
         let app = launchApp(extraArgs: ["-previewTheme", "light"])
 
-        let newChatButton = app.buttons["chat.newChatButton"]
-        XCTAssertTrue(newChatButton.waitForExistence(timeout: 6))
+        let newChatButton = chatNewChat(app)
+        if !newChatButton.waitForExistence(timeout: 6) {
+            XCTFail("Chat new-chat button not found. App tree:\n\(app.debugDescription)")
+        }
 
-        let modelMenu = app.buttons["chat.modelMenu"]
-        XCTAssertTrue(modelMenu.waitForExistence(timeout: 3))
+        // The top bar is the system title (with a title menu for the model), not a custom model button.
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 3))
 
         let composer = app.textViews["composer.textField"].exists
             ? app.textViews["composer.textField"]
@@ -52,9 +54,20 @@ final class DeepSeekChatUITests: XCTestCase {
         maxEffort.tap()
 
         newChatButton.tap()
-        XCTAssertTrue(modelMenu.waitForExistence(timeout: 4))
+        XCTAssertTrue(app.navigationBars["新对话"].waitForExistence(timeout: 4), "New chat shows its own title")
         XCTAssertTrue(app.staticTexts["welcome.greeting"].waitForExistence(timeout: 4))
         XCTAssertTrue(chip(app, "composer.chip.thinking").exists, "Welcome keeps the same composer card as the chat")
+    }
+
+    /// A chat top-bar button. With the system title menu, SwiftUI hands the top-bar items to UIKit as bar
+    /// button items, which keep their label but not the SwiftUI identifier, so match either.
+    private func topBarButton(_ root: XCUIElement, id: String, label: String) -> XCUIElement {
+        root.navigationBars.buttons
+            .matching(NSPredicate(format: "identifier == %@ OR label == %@", id, label)).firstMatch
+    }
+
+    private func chatNewChat(_ root: XCUIElement) -> XCUIElement {
+        topBarButton(root, id: "chat.newChatButton", label: "开启新对话")
     }
 
     /// True when `window`'s navigation bar is titled with a chat containing `title`.
@@ -105,7 +118,7 @@ final class DeepSeekChatUITests: XCTestCase {
         matchedRow.tap()
 
         // Selecting a result pushes the chat.
-        XCTAssertTrue(app.buttons["chat.newChatButton"].waitForExistence(timeout: 4))
+        XCTAssertTrue(chatNewChat(app).waitForExistence(timeout: 4))
     }
 
     func testSettingsNavigationAndSystemPrompt() throws {
@@ -229,7 +242,7 @@ final class DeepSeekChatUITests: XCTestCase {
         // reliably reported as `isHittable`, so the test does not use them as a page marker.)
         let listTitle = app.navigationBars["对话"]
         XCTAssertFalse(listTitle.exists, "Dragging a code block must not leave the chat")
-        XCTAssertTrue(app.buttons["chat.newChatButton"].exists)
+        XCTAssertTrue(chatNewChat(app).exists)
 
         // System back button. (A synthesized edge drag is not recognised as the interactive back swipe,
         // so the test uses the button; the swipe itself is the same system navigation.)
@@ -249,9 +262,8 @@ final class DeepSeekChatUITests: XCTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone AX3 welcome layout test")
         let app = launchApp(extraArgs: ["-previewTheme", "light", "-previewWelcome", "-previewContentSize", "AX3"])
 
-        let modelMenu = app.buttons["chat.modelMenu"]
-        XCTAssertTrue(modelMenu.waitForExistence(timeout: 6))
-        XCTAssertTrue(app.staticTexts["Flash"].exists, "AX3 welcome nav title should display short model name 'Flash'")
+        XCTAssertTrue(app.navigationBars["新对话"].waitForExistence(timeout: 6), "The top bar shows the chat title")
+        XCTAssertTrue(app.staticTexts["Flash"].exists, "The model is shown as the title's subtitle")
 
         // Welcome is just the mark and one greeting; at AX3 it must still be fully visible.
         let greeting = app.staticTexts["welcome.greeting"]
@@ -302,11 +314,9 @@ final class DeepSeekChatUITests: XCTestCase {
         let win2 = app.windows.element(boundBy: 1)
 
         // Identify front window ("Liquid Glass 层级规范与限流测试") vs background window ("质能等价与 Swift Actor 缓存设计")
-        // by each window's navigation title (the top bar itself only shows the model).
-        let win1Menu = win1.buttons["chat.modelMenu"].firstMatch
-        let win2Menu = win2.buttons["chat.modelMenu"].firstMatch
-        XCTAssertTrue(win1Menu.waitForExistence(timeout: 5))
-        XCTAssertTrue(win2Menu.waitForExistence(timeout: 5))
+        // by each window's navigation title.
+        XCTAssertTrue(win1.navigationBars.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(win2.navigationBars.firstMatch.waitForExistence(timeout: 5))
 
         let frontIsWin1 = shows(win1, "Liquid Glass")
         let frontWindow = frontIsWin1 ? win1 : win2
@@ -355,9 +365,13 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertEqual(copiedToastQuery.count, 1)
         XCTAssertEqual(otherWindow.staticTexts.matching(NSPredicate(format: "label == %@", "已复制")).count, 0)
 
-        // 5. Delete confirmation + undo toast inside front window via toolbar menu -> only ONE dialog & toast, other window untouched
-        let chatMoreBtn = frontWindow.buttons["chat.moreMenu"].firstMatch
-        XCTAssertTrue(chatMoreBtn.waitForExistence(timeout: 4))
+        // 5. Delete confirmation + undo toast inside front window via the title menu -> only ONE dialog & toast, other window untouched
+        let chatMoreBtn = frontWindow.navigationBars.buttons
+            // Step 2 switched the front window to the Tokyo chat; its title is the title-menu button.
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@", "东京与京都", "BackButton")).firstMatch
+        if !chatMoreBtn.waitForExistence(timeout: 4) {
+            XCTFail("Title menu not found. Front window navigation bars:\n\(frontWindow.navigationBars.firstMatch.debugDescription)")
+        }
         chatMoreBtn.tap()
         let deleteMenuBtn = app.buttons["删除"].firstMatch
         XCTAssertTrue(deleteMenuBtn.waitForExistence(timeout: 4))
@@ -436,7 +450,7 @@ final class DeepSeekChatUITests: XCTestCase {
         let winA = app.windows.element(boundBy: 0)
         XCTAssertTrue(winA.waitForExistence(timeout: 8))
         // iPad has a single new-chat button, in the detail toolbar.
-        let newChatA = winA.buttons["chat.newChatButton"].firstMatch
+        let newChatA = chatNewChat(winA)
         XCTAssertTrue(newChatA.waitForExistence(timeout: 4))
         XCTAssertFalse(winA.buttons["sidebar.newChatButton"].exists)
         newChatA.tap()
@@ -482,7 +496,7 @@ final class DeepSeekChatUITests: XCTestCase {
         }
 
         // 3. Switch frontmost Window 2 to New Chat as well -> both windows are now on New Chat.
-        let newChat2 = window2.buttons["chat.newChatButton"].firstMatch
+        let newChat2 = chatNewChat(window2)
         XCTAssertTrue(newChat2.waitForExistence(timeout: 4))
         newChat2.tap()
 
