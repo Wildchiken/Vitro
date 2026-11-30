@@ -427,11 +427,18 @@ struct SharedHandoffStagedFile: Sendable, Identifiable {
 /// Manages handoff packages passed from the iOS Share Extension via the configured App Group to the main app.
 /// Uses a two-phase `load(id:)` → durable persist → `acknowledge(id:)` protocol so crashing mid-import never loses data.
 struct SharedHandoffStore: Sendable {
-    static var appGroupIdentifier: String {
+    /// The group the build was configured with, falling back to `group.<main app bundle id>`.
+    static var appGroupIdentifier: String { appGroupCandidates[0] }
+
+    /// Groups to try, in order. A re-signed (sideloaded) build may change the bundle ID and rewrite the
+    /// group to `group.<new bundle id>` while Info.plist still names the original group, so the group
+    /// derived from the running bundle ID is tried next.
+    static var appGroupCandidates: [String] {
+        var candidates: [String] = []
         if let configured = Bundle.main.object(forInfoDictionaryKey: "VitroAppGroupIdentifier") as? String {
             let trimmed = configured.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty, !trimmed.contains("$(") {
-                return trimmed
+                candidates.append(trimmed)
             }
         }
         if let bundleId = Bundle.main.bundleIdentifier, !bundleId.isEmpty {
@@ -443,10 +450,13 @@ struct SharedHandoffStore: Sendable {
             } else {
                 rootId = bundleId
             }
-            return "group.\(rootId)"
+            let derived = "group.\(rootId)"
+            if !candidates.contains(derived) { candidates.append(derived) }
         }
-        return "group.io.github.wildchiken.vitro"
+        if candidates.isEmpty { candidates.append("group.io.github.wildchiken.vitro") }
+        return candidates
     }
+
     private static let directoryName = "ShareHandoffs"
     private static let payloadFileName = "payload.json"
     private static let defaultMaxAge: TimeInterval = 24 * 60 * 60
@@ -457,7 +467,10 @@ struct SharedHandoffStore: Sendable {
         if let baseDirectory {
             self.baseDirectory = baseDirectory
         } else {
-            self.baseDirectory = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroupIdentifier)
+            // containerURL returns nil for a group this signature isn't entitled to, so take the first that resolves.
+            self.baseDirectory = Self.appGroupCandidates.lazy
+                .compactMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+                .first
         }
     }
 

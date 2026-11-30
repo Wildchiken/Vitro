@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Security
 import UIKit
 
 /// Encapsulates Settings form side effects (API verification, connection testing, ZIP import/export, history purge).
@@ -112,7 +113,13 @@ final class SettingsViewModel {
             container.settings.apiKey = trimmed
             if !models.isEmpty { container.settings.availableModels = models }
             apiKeyDraft = ""
-            toast.show(tr("apiKeySaved"), style: .success)
+            let status = container.settings.lastKeychainStatus
+            if status == errSecSuccess {
+                toast.show(tr("apiKeySaved"), style: .success)
+            } else {
+                // The key works for this launch but won't survive a restart; say so instead of "saved".
+                keyError = tr("apiKeyKeychainFailed", ["code": String(status)])
+            }
         } catch {
             switch APIErrorCondition.classify(error) {
             case .unauthorized:
