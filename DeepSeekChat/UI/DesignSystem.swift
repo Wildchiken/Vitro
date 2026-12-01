@@ -184,6 +184,17 @@ extension View {
         }
     }
 
+    /// Pins `bar` along the bottom edge. On iOS 26 the content scrolling under it fades away, as under a system
+    /// bar; before that the bar gets a solid backing. A plain safe-area inset showed text around and below it.
+    @ViewBuilder
+    func fadingBottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        if #available(iOS 26, *) {
+            self.safeAreaBar(edge: .bottom, spacing: 0, content: bar)
+        } else {
+            self.safeAreaInset(edge: .bottom, spacing: 0) { bar().background(Color.chatBackground) }
+        }
+    }
+
     /// Glass button style for compact floating controls.
     @ViewBuilder
     func glassButtonStyle(prominent: Bool = false) -> some View {

@@ -32,6 +32,16 @@ struct DeepSeekChatTestRunner {
             try testConversationFind()
             print("[PASS] Find in conversation: one hit per block, plain snippets, refused text hidden")
 
+            try await MainActor.run {
+                try testStreamRedrawInterval()
+            }
+            print("[PASS] Long replies redraw less often while streaming")
+
+            try await MainActor.run {
+                try testMarkdownStreamingAndNestingLimits()
+            }
+            print("[PASS] Quote and list nesting is capped; streaming parses to the same blocks as the finished reply")
+
             let mdBench = try await MainActor.run {
                 try testIncrementalMarkdownEngine()
             }
@@ -139,7 +149,7 @@ struct DeepSeekChatTestRunner {
             try testModelLineupAndThinkingEffortEncoding()
             print("[PASS] Model lineup (flash / v4-pro), legacy id mapping & output_config.effort encoding")
 
-            print("ALL 39 TEST SUITES PASSED")
+            print("ALL 41 TEST SUITES PASSED")
         } catch {
             fputs("TEST FAILURE: \(error)\n", stderr)
             exit(1)

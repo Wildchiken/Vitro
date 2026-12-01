@@ -344,8 +344,10 @@ struct MessageListView: View {
                     guard !Task.isCancelled else { return }
                 }
             } else {
+                // Centred if it fits; centring something taller than the screen would open it in the middle.
+                let height = heights.values[target.messageId] ?? .infinity
                 withAnimation(reduceMotion ? nil : DSMotion.spring) {
-                    proxy.scrollTo(target.messageId, anchor: .center)
+                    proxy.scrollTo(target.messageId, anchor: height < viewportHeight * 0.8 ? .center : .top)
                 }
             }
             if windowSession.router.pendingScrollTarget?.id == target.id {

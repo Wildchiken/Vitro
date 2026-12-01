@@ -174,7 +174,7 @@ extension ChatStore {
             guard !buffer.scheduled else { return }
             buffer.scheduled = true
             Task { [weak self] in
-                try? await Task.sleep(for: Self.streamFlushInterval)
+                try? await Task.sleep(for: Self.flushInterval(forReplyBytes: buffer.reply.contentBytes))
                 buffer.scheduled = false
                 guard let self, self.activeStreams[sessionId]?.messageId == replyId, buffer.dirty else { return }
                 buffer.dirty = false

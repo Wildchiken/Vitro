@@ -203,6 +203,20 @@ func testReplyLogicAndLayout() throws {
     try check(!layout.steps.isEmpty, "Thinking/search steps must populate layout.steps")
     try checkEqual(layout.sources.count, 1)
     try checkEqual(layout.searchResults.count, 1)
+
+    // Failed replies always say something readable, also when the server said nothing or sent a web page.
+    func notice(_ kind: APIErrorKind, _ message: String, status: Int? = nil) -> String? {
+        var failed = makeAssistant(id: "r3", text: "半截", status: .error, stopReason: nil)
+        failed.error = ReplyError(kind: kind, message: message, status: status)
+        return ReplyNotice.describe(failed, locale: .zhCN)?.text
+    }
+    try checkEqual(notice(.interrupted, ""), L10n.t("replyCutOff", locale: .zhCN))
+    try checkEqual(notice(.http, "Request entity too large", status: 413), L10n.t("replyTooLarge", locale: .zhCN))
+    try checkEqual(notice(.http, "<html><body>404</body></html>", status: 404), L10n.t("replyUnexpectedResponse", locale: .zhCN))
+    try checkEqual(notice(.protocolError, "{\"hello\": 1}", status: 200), L10n.t("replyUnexpectedResponse", locale: .zhCN))
+    try checkEqual(notice(.http, "Model not found", status: 400), "Model not found")
+    let silent = makeAssistant(id: "r4", status: .done, stopReason: .endTurn)
+    try checkEqual(ReplyNotice.describe(silent, locale: .zhCN)?.text, L10n.t("replyEmpty", locale: .zhCN))
 }
 
 /// What a long image draws for a reply: the answer, not the steps on the way to it.
@@ -290,6 +304,46 @@ func testConversationFind() throws {
     let refusedEntries = ConversationFind.index([.assistant(refused)], locale: .enUS)
     try check(ConversationFind.hits(for: "secret", in: refusedEntries).isEmpty, "Refused text stays hidden")
     try checkEqual(ConversationFind.hits(for: "can't help", in: refusedEntries).map(\.block), [nil])
+}
+
+@MainActor
+func testStreamRedrawInterval() throws {
+    try checkEqual(ChatStore.flushInterval(forReplyBytes: 0), .milliseconds(60))
+    try checkEqual(ChatStore.flushInterval(forReplyBytes: 15_000), .milliseconds(60))
+    try checkEqual(ChatStore.flushInterval(forReplyBytes: 45_000), .milliseconds(160))
+    try checkEqual(ChatStore.flushInterval(forReplyBytes: 10_000_000), .milliseconds(400))
+}
+
+@MainActor
+func testMarkdownStreamingAndNestingLimits() throws {
+    // A reply of quote or list markers must not build a tree deep enough to overflow the stack when drawn.
+    for doc in [String(repeating: "> ", count: 5000) + "x",
+                (0..<300).map { String(repeating: "  ", count: $0) + "- x" }.joined(separator: "\n")] {
+        func depth(_ blocks: [MarkdownBlock]) -> Int {
+            blocks.map { block in
+                switch block {
+                case let .quote(children): 1 + depth(children)
+                case let .list(_, _, items): 1 + (items.map { depth($0.blocks) }.max() ?? 0)
+                default: 0
+                }
+            }.max() ?? 0
+        }
+        try checkEqual(depth(MarkdownBlockParser.parse(doc)), MarkdownBlockParser.maxNesting)
+    }
+
+    // What streaming shows, one character at a time, must match what the finished reply parses to.
+    for doc in ["1. one\n\n2. two\n\n3. three\n\nAfter.", "- a\n\n- b", "$$ $$\n\n~~~\n$$\n\n# not a heading",
+                "\\[\\]\n~~~\\]\n\n# inside the fence", "\u{200B}$$\n\n:\n$$", "Text\n\n```\ncode\n\nmore\n```\n\nEnd"] {
+        let engine = IncrementalMarkdownEngine()
+        var streamed = ""
+        var last: [MarkdownBlock] = []
+        for character in doc.unicodeScalars {
+            streamed.unicodeScalars.append(character)
+            last = engine.parse(streamed, isStreaming: true)
+        }
+        try checkEqual(last, MarkdownBlockParser.parse(doc))
+        try checkEqual(engine.parse(doc, isStreaming: false), MarkdownBlockParser.parse(doc))
+    }
 }
 
 @MainActor
@@ -413,6 +467,14 @@ func testMarkdownHighlighter() throws -> (coldMs: Double, warmMs: Double) {
 
     try checkEqual(Array(warmResults.prefix(coldResults.count)), coldResults, "Warm cache results must equal cold results")
     try check(coldResults[0] != coldResults[1], "Light and dark palettes must produce distinct attributes")
+
+    // Long code is drawn in pieces, cut only at line breaks, so no single view outgrows a GPU texture.
+    let long = (0..<500).map { "let value\($0) = \($0)" }.joined(separator: "\n") + "\n"
+    let pieces = MarkdownHighlighter.pieces(of: AttributedString(long))
+    try check(pieces.count > 5, "500 lines are split")
+    try check(pieces.allSatisfy { $0.characters.filter { $0 == "\n" }.count < 80 }, "At most 80 lines per piece")
+    try checkEqual(pieces.map { String($0.characters) }.joined(separator: "\n"), long, "Nothing is lost between pieces")
+    try checkEqual(MarkdownHighlighter.pieces(of: AttributedString("a\nb")).count, 1)
     MarkdownHighlighter.clearCache()
     return (coldMs, warmMs)
 }

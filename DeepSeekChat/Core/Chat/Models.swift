@@ -117,6 +117,17 @@ struct AssistantMessage: Codable, Hashable, Identifiable, Sendable {
             if case let .text(part) = block, part.isTemplate != true { result += part.text }
         }
     }
+
+    /// UTF-8 bytes of the text and thinking so far.
+    var contentBytes: Int {
+        blocks.reduce(0) { total, block in
+            switch block {
+            case let .text(part): total + part.text.utf8.count
+            case let .thinking(part): total + part.thinking.utf8.count
+            default: total
+            }
+        }
+    }
 }
 
 enum Message: Codable, Hashable, Identifiable, Sendable {
@@ -251,6 +262,9 @@ struct Session: Codable, Hashable, Identifiable, Sendable {
         )
     }
 
+    /// How much of a message the list preview reads.
+    static let previewSourceLimit = 2_000
+
     /// Plain-text single-line excerpt of the latest reply (falling back to the latest user message)
     /// for compact Notes-density sidebar rows.
     func computeLastPreview() -> String? {
@@ -277,7 +291,11 @@ struct Session: Codable, Hashable, Identifiable, Sendable {
             }
         }
         guard let rawText else { return nil }
-        let cleaned = Self.stripMarkdownForPreview(rawText)
+        // The preview is 120 characters, and this runs on every redraw of a streaming reply: parse only the start.
+        var cleaned = Self.stripMarkdownForPreview(String(rawText.prefix(Self.previewSourceLimit)))
+        if cleaned.count <= 120 && rawText.count > Self.previewSourceLimit {
+            cleaned = Self.stripMarkdownForPreview(rawText)
+        }
         guard !cleaned.isEmpty else { return nil }
         return Self.truncateOnWordBoundary(cleaned, maxLength: 120)
     }

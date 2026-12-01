@@ -255,10 +255,62 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertTrue(labels.allSatisfy { $0.hasPrefix("Pasted_") }, "Unnamed pastes get readable names: \(labels)")
     }
 
-    /// Starting a new chat puts the cursor in the composer right away.
+    /// Goes back to the conversation list and opens the same chat again.
+    private func reopenChat(_ app: XCUIApplication) {
+        let title = app.navigationBars.firstMatch.identifier
+        app.navigationBars.buttons
+            .matching(NSPredicate(format: "identifier == %@ OR label == %@", "BackButton", "对话")).firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["对话"].waitForExistence(timeout: 4))
+        let row = app.staticTexts[title].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 3), "The open chat is listed under its title: \(title)")
+        row.tap()
+    }
+
+    /// Leaving a chat with the keyboard up must not bring the keyboard back with the next chat.
+    func testLeavingAChatDropsTheKeyboard() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone composer focus test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light"])
+        let field = app.textViews["composer.textField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        field.tap()
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 4), .completed)
+        reopenChat(app)
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertNotEqual(field.value(forKey: "hasKeyboardFocus") as? Bool, true, "The reopened chat starts without keyboard")
+    }
+
+    /// New Chat while typing must not leave a focus request behind that the next opened chat picks up.
+    func testNewChatWhileTypingDoesNotFollowToAnotherChat() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone composer focus test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light"])
+        let field = app.textViews["composer.textField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        let title = app.navigationBars.firstMatch.identifier
+        field.tap()
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 4), .completed)
+        chatNewChat(app).tap()
+        XCTAssertTrue(app.staticTexts["welcome.greeting"].waitForExistence(timeout: 4))
+        app.navigationBars.buttons
+            .matching(NSPredicate(format: "identifier == %@ OR label == %@", "BackButton", "对话")).firstMatch.tap()
+        let row = app.staticTexts[title].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 4))
+        row.tap()
+        XCTAssertTrue(chatNewChat(app).waitForExistence(timeout: 6))
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertNotEqual(field.value(forKey: "hasKeyboardFocus") as? Bool, true, "The opened chat starts without keyboard")
+    }
+
+    /// Starting a new chat puts the cursor in the composer right away, and it stays there. Going back to the
+    /// list and reopening a chat first matters: that once left stale composers that took the keyboard away.
     func testNewChatFocusesComposer() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone composer focus test")
         let app = launchApp(extraArgs: ["-previewTheme", "light"])
+        XCTAssertTrue(chatNewChat(app).waitForExistence(timeout: 6))
+        reopenChat(app)
+
         let newChat = chatNewChat(app)
         XCTAssertTrue(newChat.waitForExistence(timeout: 6))
         newChat.tap()
@@ -266,6 +318,9 @@ final class DeepSeekChatUITests: XCTestCase {
         let field = app.textViews["composer.textField"]
         let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
         XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 4), .completed, "Composer must be focused for a new chat")
+        XCTAssertEqual(app.textViews.matching(identifier: "composer.textField").count, 1, "One composer, not stale copies")
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(field.value(forKey: "hasKeyboardFocus") as? Bool, true, "Focus must stay in the composer")
     }
 
     private func pasteFromPlusMenu(_ app: XCUIApplication) {

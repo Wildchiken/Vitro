@@ -119,6 +119,8 @@ private struct OnboardingScreen: View {
                         container.settings.hasSeenOnboarding = true
                         dismiss()
                     }
+                    // Neutral, so skipping doesn't look like the main action.
+                    .tint(Color.primaryText)
                     .accessibilityIdentifier("onboarding.laterButton")
                 }
                 ToolbarItem(placement: .confirmationAction) {
@@ -126,6 +128,7 @@ private struct OnboardingScreen: View {
                         ProgressView()
                     } else {
                         Button(tr("onboardingContinue")) { submit() }
+                            .glassButtonStyle(prominent: true)
                             .disabled(trimmedDraft.isEmpty)
                             .accessibilityIdentifier("onboarding.continueButton")
                     }

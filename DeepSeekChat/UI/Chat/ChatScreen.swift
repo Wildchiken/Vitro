@@ -44,9 +44,11 @@ struct ChatScreen: View {
             Color.chatBackground.ignoresSafeArea()
 
             // One layout everywhere: the composer stays at the bottom, so it doesn't jump between welcome and chat.
-            content(sessionId)
+            // The stable ZStack matters: with the bar attached to the `if`/`else` content itself, SwiftUI built a new
+            // composer for each branch and the old ones fought the new one for the keyboard.
+            ZStack { content(sessionId) }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                .fadingBottomBar {
                     bottomDock(sessionId: sessionId)
                 }
 

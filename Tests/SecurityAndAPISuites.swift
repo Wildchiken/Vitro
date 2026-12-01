@@ -482,6 +482,25 @@ func testSearchSnippetsStripMarkdownAndChineseSummarySpacing() throws {
     let codeSnippetQuery = SessionSearchIndex.makeSnippet(from: dunderCodeMD, terms: ["hits.removeAll"])
     try check(codeSnippetQuery.range(of: "hits.removeAll", options: [.caseInsensitive, .diacriticInsensitive]) != nil,
               "Searching a code fragment must preserve and highlight the fragment: '\(codeSnippetQuery)'")
+
+    // The list preview reads only the start of a long reply, and looks further when the start yields too little.
+    var question = makeUser(id: "pv-u", content: "长回复")
+    question.selectedChildId = "pv-a"
+    func preview(of reply: String) -> String? {
+        let answer = makeAssistant(id: "pv-a", text: reply, parentId: "pv-u")
+        return Session(id: "pv", title: "t", createdAt: Date(), updatedAt: Date(),
+                       messages: [.user(question), .assistant(answer)], rootMessageId: "pv-u").computeLastPreview()
+    }
+    let longReply = "开头结论。\n\n" + String(repeating: "很长的正文。", count: 2_000)
+    try checkEqual(preview(of: longReply), preview(of: String(longReply.prefix(1_000))))
+    let lateText = String(repeating: "---\n", count: 600) + "后面才有字。"
+    try checkEqual(preview(of: lateText), "后面才有字。")
+
+    // 4. A code language is dropped by cleaning; the fallback still shows no fences or bold markers.
+    let languageSnippet = SessionSearchIndex.makeSnippet(from: "## 实现\n\n```python\nprint(1)\n```\n\n**结束**。", terms: ["python"])
+    try check(languageSnippet.contains("python"), "The searched language must stay highlightable: '\(languageSnippet)'")
+    try check(!languageSnippet.contains("```") && !languageSnippet.contains("**") && !languageSnippet.contains("##"),
+              "A search snippet shows no Markdown markers: '\(languageSnippet)'")
 }
 
 // MARK: - Suite 35: MessageUsage output_tokens_details.safety_tokens Decoding

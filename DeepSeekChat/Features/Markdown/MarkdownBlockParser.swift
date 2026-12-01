@@ -20,7 +20,12 @@ enum MarkdownBlockParser {
 
     // MARK: - Blocks
 
-    static func parseBlocks(_ lines: [String]) -> [MarkdownBlock] {
+    /// Quotes and lists stop nesting here; deeper markers read as text. Parsing, searching and drawing all
+    /// recurse once per level, and a few hundred levels overflow the main thread's stack.
+    static let maxNesting = 12
+
+    static func parseBlocks(_ lines: [String], depth: Int = 0) -> [MarkdownBlock] {
+        let nests = depth < maxNesting
         var blocks: [MarkdownBlock] = []
         let n = lines.count
         var i = 0
@@ -72,7 +77,7 @@ enum MarkdownBlockParser {
                 continue
             }
 
-            if t.hasPrefix(">") {
+            if nests, t.hasPrefix(">") {
                 var quoted: [String] = []
                 var j = i
                 while j < n {
@@ -94,13 +99,13 @@ enum MarkdownBlockParser {
                     }
                     break
                 }
-                blocks.append(.quote(parseBlocks(quoted)))
+                blocks.append(.quote(parseBlocks(quoted, depth: depth + 1)))
                 i = j
                 continue
             }
 
-            if let marker = listMarker(line) {
-                let result = parseList(lines, at: i, first: marker)
+            if nests, let marker = listMarker(line) {
+                let result = parseList(lines, at: i, first: marker, depth: depth)
                 blocks.append(result.block)
                 i = result.next
                 continue
@@ -197,7 +202,8 @@ enum MarkdownBlockParser {
                           contentIndent: ind + markerLength + padding, content: content)
     }
 
-    private static func parseList(_ lines: [String], at start: Int, first: ListMarker) -> (block: MarkdownBlock, next: Int) {
+    private static func parseList(_ lines: [String], at start: Int, first: ListMarker,
+                                  depth: Int) -> (block: MarkdownBlock, next: Int) {
         let n = lines.count
         var items: [MarkdownListItem] = []
         var itemLines: [String] = [first.content]
@@ -218,7 +224,7 @@ enum MarkdownBlockParser {
                     }
                 }
             }
-            items.append(MarkdownListItem(checked: checked, blocks: parseBlocks(itemLines)))
+            items.append(MarkdownListItem(checked: checked, blocks: parseBlocks(itemLines, depth: depth + 1)))
             itemLines = []
         }
 
@@ -347,8 +353,10 @@ enum MarkdownBlockParser {
 
     // MARK: - Math
 
-    private static func mathBlock(_ lines: [String], at i: Int) -> (block: MarkdownBlock, next: Int)? {
-        let t = lines[i].trimmingCharacters(in: .whitespaces)
+    /// Whether `line` opens display math, with the marker that closes it; `closed` when it closes on the
+    /// same line. Shared with the streaming parser, which must agree on where a math block is open.
+    static func mathOpening(_ line: String) -> (close: String, closed: Bool, rest: Substring)? {
+        let t = Substring(line.trimmingCharacters(in: .whitespaces))
         let close: String
         if t.hasPrefix("$$") {
             close = "$$"
@@ -358,12 +366,19 @@ enum MarkdownBlockParser {
             return nil
         }
         let rest = t.dropFirst(2)
-        if let range = rest.range(of: close) {
-            let after = rest[range.upperBound...].trimmingCharacters(in: .whitespaces)
-            guard after.isEmpty else { return nil }
-            let body = rest[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
-            guard !body.isEmpty else { return nil }
-            return (.math(body, closed: true), i + 1)
+        guard let range = rest.range(of: close) else { return (close, false, rest) }
+        let after = rest[range.upperBound...].trimmingCharacters(in: .whitespaces)
+        let body = rest[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
+        // Text after the closing marker, or nothing between the markers: not display math.
+        guard after.isEmpty, !body.isEmpty else { return nil }
+        return (close, true, rest[..<range.lowerBound])
+    }
+
+    private static func mathBlock(_ lines: [String], at i: Int) -> (block: MarkdownBlock, next: Int)? {
+        guard let opening = mathOpening(lines[i]) else { return nil }
+        let (close, rest) = (opening.close, opening.rest)
+        if opening.closed {
+            return (.math(rest.trimmingCharacters(in: .whitespaces), closed: true), i + 1)
         }
         var content: [String] = []
         let head = rest.trimmingCharacters(in: .whitespaces)

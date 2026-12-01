@@ -10,6 +10,13 @@ final class ChatStore {
     static let sessionCacheLimit = 8
     static let streamFlushInterval: Duration = .milliseconds(60)
 
+    /// How long to gather deltas before redrawing a reply of `bytes` UTF-8 bytes of text and thinking.
+    /// Redrawing costs more the longer the reply is: at a fixed 60 ms a very long one kept the main thread busy
+    /// all the time and the screen stuttered, so long replies redraw less often (up to every 400 ms).
+    static func flushInterval(forReplyBytes bytes: Int) -> Duration {
+        streamFlushInterval + .milliseconds(min(340, max(0, bytes - 15_000) / 300))
+    }
+
     private(set) var ready = false
     private(set) var initError = false
     /// Locks interaction while importing or deleting all history.
@@ -168,9 +175,10 @@ final class ChatStore {
         change(&session)
         sessionCache[id] = session
         derivedCache[id] = nil
-        if session.summary != before, let index = sessions.firstIndex(where: { $0.id == id }) {
-            sessions[index] = session.summary
-            if session.summary.pinned != before.pinned || session.summary.updatedAt != before.updatedAt {
+        let after = session.summary // built once: it makes the list preview
+        if after != before, let index = sessions.firstIndex(where: { $0.id == id }) {
+            sessions[index] = after
+            if after.pinned != before.pinned || after.updatedAt != before.updatedAt {
                 sortSessions()
             }
         }

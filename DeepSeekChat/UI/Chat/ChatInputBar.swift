@@ -16,6 +16,8 @@ struct ChatInputBar: View {
     @ScaledMetric(relativeTo: .body) private var rawControlRowHeight: CGFloat = 40
     @State private var voice = VoiceInputController()
     @State private var focused = false
+    /// Bumped each time the bar leaves the screen; the text view is rebuilt for it.
+    @State private var visit = 0
     @State private var sendTrigger = 0
     @State private var micTrigger = 0
 
@@ -173,7 +175,13 @@ struct ChatInputBar: View {
                 }
             }
         }
-        .onDisappear { voice.cancel() }
+        .onDisappear {
+            voice.cancel()
+            // Leaving the chat drops focus and the text view itself: UIKit remembers a text view that had the
+            // keyboard during a pop and would bring the keyboard up again with the next chat opened.
+            focused = false
+            visit += 1
+        }
         .onChange(of: windowSession.router.composerFocusRequest) { _, _ in
             takePendingFocus()
         }
@@ -374,6 +382,7 @@ struct ChatInputBar: View {
                 }
             )
             .frame(minHeight: controlRowHeight)
+            .id(visit)
         }
     }
 
@@ -473,11 +482,11 @@ struct ChatInputBar: View {
         }
     }
 
-    /// The request stays pending until focus really lands (see `onChange(of: focused)`): switching chats can swap
-    /// this composer for a new instance, and the outgoing one must not use up the request.
+    /// The request stays pending until focus really lands (see `onChange(of: focused)`). A composer that already
+    /// has focus spends it at once: nothing would change to clear it, and the next chat opened would take it.
     private func takePendingFocus() {
         guard windowSession.router.composerFocusPending else { return }
-        guard settings.hasAPIKey else {
+        guard settings.hasAPIKey, !focused else {
             windowSession.router.composerFocusPending = false
             return
         }

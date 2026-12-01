@@ -120,12 +120,18 @@ struct CodeBlockView: View {
     private var highlightedCode: some View {
         var text = MarkdownHighlighter.highlight(Self.normalizeIndentation(code), language: language, isDark: colorScheme == .dark)
         FindHighlight.mark(findHighlight, in: &text)
-        return Text(text)
-            .font(.system(size: codeFontSize, design: .monospaced))
-            .lineSpacing(3.5)
-            .padding(Self.codePadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        return VStack(alignment: .leading, spacing: Self.codeLineSpacing) {
+            ForEach(Array(MarkdownHighlighter.pieces(of: text).enumerated()), id: \.offset) { _, piece in
+                Text(piece)
+            }
+        }
+        .font(.system(size: codeFontSize, design: .monospaced))
+        .lineSpacing(Self.codeLineSpacing)
+        .padding(Self.codePadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private static let codeLineSpacing: CGFloat = 3.5
 
     /// A found term far along a long line starts off screen; scroll the line sideways to it.
     private func revealFoundText() {

@@ -433,4 +433,32 @@ enum MarkdownHighlighter {
         flushPlain(upTo: n)
         return result
     }
+
+    /// Cuts long code at line breaks into pieces drawn one under the other. A single `Text` taller than the
+    /// largest GPU texture (a few hundred lines on a 3x screen) draws nothing at all.
+    static func pieces(of text: AttributedString, maxLines: Int = 80, maxLength: Int = 4_000) -> [AttributedString] {
+        var pieces: [AttributedString] = []
+        var start = text.startIndex
+        var lines = 0
+        var length = 0
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.characters.index(after: index)
+            length += 1
+            if text.characters[index] == "\n" {
+                lines += 1
+                if lines >= maxLines || length >= maxLength {
+                    pieces.append(AttributedString(text[start..<index])) // the break itself is the stack's gap
+                    start = next
+                    lines = 0
+                    length = 0
+                }
+            }
+            index = next
+        }
+        if start < text.endIndex || pieces.isEmpty {
+            pieces.append(AttributedString(text[start..<text.endIndex]))
+        }
+        return pieces
+    }
 }

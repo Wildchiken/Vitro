@@ -280,6 +280,8 @@ enum MessageMenuItems {
             })
         }
         items.append(MessageMenuItem(title: tr("selectForImage"), systemImage: "checkmark.circle") {
+            // Also drops the text selection the menu came from, or its handles stay over the list.
+            dismissKeyboard()
             windowSession.router.messageSelection = MessageSelection(sessionId: sessionId, ids: [messageId])
         })
         return items

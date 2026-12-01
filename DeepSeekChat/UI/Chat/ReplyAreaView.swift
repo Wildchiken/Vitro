@@ -23,6 +23,8 @@ struct ReplyAreaView: View {
         if !layout.steps.isEmpty || (message.thinking == true && streaming) {
             let thinking = message.thinking == true || layout.steps.contains { if case .thinking = $0 { true } else { false } }
             let titleActive = streaming && !hasResponse
+            // A reply that finished with only thinking was not stopped: title it like an answered one.
+            let concluded = hasResponse || (!streaming && message.status == .done)
             Group {
                 if thinking {
                     // System disclosure: chevron, expanded state and VoiceOver "collapsed/expanded" come from iOS.
@@ -40,13 +42,13 @@ struct ReplyAreaView: View {
                         if titleActive {
                             TimelineView(.periodic(from: .now, by: 1)) { context in
                                 titleText(
-                                    ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: context.date, hasResponse: hasResponse),
+                                    ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: context.date, hasResponse: concluded),
                                     active: true
                                 )
                             }
                         } else {
                             titleText(
-                                ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: Date(), hasResponse: hasResponse),
+                                ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: Date(), hasResponse: concluded),
                                 active: false
                             )
                         }

@@ -21,9 +21,23 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 - Tables fit the screen and wrap their text. Only a table with too many columns for that scrolls sideways, fading at the cut-off edge.
 - Tapping Send closes the keyboard. A hardware-keyboard Return still keeps it open for the next message.
 - If the API key can't be saved to the Keychain, Vitro says so instead of showing it as saved.
+- On first launch, “Verify and Start” is the prominent button and “Later” is neutral.
 
 ### Fixed
 
+- Sharing into Vitro from another app crashed the share extension on Send, and the content only appeared the next time Vitro was opened. Send now opens Vitro with it.
+- A reply with very deeply nested quotes or lists could crash the app.
+- A code block of a few hundred lines showed as an empty grey box.
+- New Chat from inside a chat brought up the keyboard and then dropped it a second later.
+- After leaving a chat with the keyboard up, the next chat opened no longer brings it back.
+- A reply cut off by a dropped connection says so and offers Retry; before, it looked finished. An empty reply says so too.
+- A reply that finished with thinking only is no longer titled “Stopped”.
+- An error that comes back as a web page or raw JSON (usually a wrong API address) shows a readable message, and “request too large” is in the app’s language.
+- Search results in the conversation list show no code fences or bold marks, and tapping one in a very long reply opens its start rather than its middle.
+- A streaming reply is split into the same blocks as the finished one, so loose numbered lists and display formulas no longer jump when it ends.
+- Very long replies keep the app more responsive while they stream.
+- Messages scrolled under the composer fade out instead of showing sharp below it.
+- Picking messages for a long image no longer leaves text-selection handles on the screen.
 - Message text and tables no longer show through behind the chat title; they fade out below the bar.
 - Text selection handles on messages are blue instead of black.
 - The conversation search field stays visible at accessibility text sizes.

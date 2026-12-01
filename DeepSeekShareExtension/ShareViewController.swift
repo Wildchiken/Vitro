@@ -88,10 +88,12 @@ final class ShareViewController: UIViewController {
     }
 
     private func openHostApp(url: URL, completion: @escaping @Sendable (Bool) -> Void) {
+        // Only UIApplication takes a plain dictionary here. A UIWindowScene earlier in the chain answers the same
+        // selector but wants its own options object: passing it a dictionary crashed the extension on Send.
         let openSelector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self
         while let current = responder {
-            if current.responds(to: openSelector),
+            if current is UIApplication, current.responds(to: openSelector),
                let imp = current.method(for: openSelector) {
                 typealias CompletionBlock = @convention(block) (Bool) -> Void
                 typealias OpenURLIMP = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, CompletionBlock?) -> Void

@@ -246,16 +246,15 @@ actor SessionSearchIndex {
 
         let normalized: String = {
             if !nonEmptyTerms.isEmpty {
-                let cleanedMatchesAll = nonEmptyTerms.allSatisfy {
-                    cleaned.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+                let contains = { (haystack: String, term: String) in
+                    haystack.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil
                 }
-                if !cleanedMatchesAll, !rawCollapsed.isEmpty {
-                    let rawMatchesAny = nonEmptyTerms.contains {
-                        rawCollapsed.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil
-                    }
-                    if rawMatchesAny {
-                        return rawCollapsed
-                    }
+                if !nonEmptyTerms.allSatisfy({ contains(cleaned, $0) }), !rawCollapsed.isEmpty {
+                    // Cleaning dropped something searched for (a code language, `__init__`): show the text with
+                    // only the loudest markers removed, and the raw text if the search was for a marker itself.
+                    let light = lightlyStripped(text)
+                    if nonEmptyTerms.allSatisfy({ contains(light, $0) }) { return light }
+                    if nonEmptyTerms.contains(where: { contains(rawCollapsed, $0) }) { return rawCollapsed }
                 }
             }
             return cleaned.isEmpty ? rawCollapsed : cleaned
@@ -321,6 +320,16 @@ actor SessionSearchIndex {
             idx = text.index(after: idx)
         }
         return idx < upperLimit ? idx : candidate
+    }
+
+    /// `text` on one line without code fences, backticks, bold markers and heading hashes. Underscores stay,
+    /// so names like `__init__` survive.
+    private static func lightlyStripped(_ text: String) -> String {
+        text.replacingOccurrences(of: #"(?m)^[ \t]{0,3}#{1,6}[ \t]+"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "~~~", with: " ")
+            .replacingOccurrences(of: "`", with: " ")
+            .replacingOccurrences(of: "**", with: "")
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private static func trimLeading(_ text: String, charactersIn set: CharacterSet) -> String {

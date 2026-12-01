@@ -37,12 +37,23 @@ struct ReplyNotice: Hashable, Sendable {
             if error.kind == .network {
                 return ReplyNotice(text: t("commonNetworkErrorToast"))
             }
+            // The stream just stopped: say so, or the half reply looks finished.
+            if error.kind == .interrupted {
+                return ReplyNotice(text: t("replyCutOff"))
+            }
             switch APIErrorCondition.classify(status: error.status) {
             case .unauthorized: return ReplyNotice(text: t("replyInvalidApiKey"), action: .apiKey)
             case .insufficientBalance: return ReplyNotice(text: t("replyInsufficientBalance"), action: .topUp)
             case .rateLimited: return ReplyNotice(text: t("replyRateLimited"))
             case .serverBusy: return ReplyNotice(text: t("completionServerBusyToast"))
-            default: return message.isEmpty ? nil : ReplyNotice(text: message)
+            case .tooLarge: return ReplyNotice(text: t("replyTooLarge"))
+            default:
+                // A wrong address answers with a web page or a JSON dump, which helps nobody on the card.
+                let readable = message.trimmingCharacters(in: .whitespacesAndNewlines)
+                if readable.hasPrefix("<") || readable.hasPrefix("{") || readable.hasPrefix("[") {
+                    return ReplyNotice(text: t("replyUnexpectedResponse"))
+                }
+                return readable.isEmpty ? nil : ReplyNotice(text: String(readable.prefix(300)))
             }
         }
         let template = templateText(reply)
@@ -55,6 +66,10 @@ struct ReplyNotice: Hashable, Sendable {
         }
         if !template.isEmpty {
             return ReplyNotice(text: template, presentation: .response)
+        }
+        // Finished without a word: say so instead of leaving a bare action row.
+        if reply.status == .done, reply.blocks.isEmpty {
+            return ReplyNotice(text: t("replyEmpty"))
         }
         return nil
     }

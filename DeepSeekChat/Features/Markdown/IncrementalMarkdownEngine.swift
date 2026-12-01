@@ -87,9 +87,13 @@ final class IncrementalMarkdownEngine {
 
         var lineStart = text.startIndex
         while lineStart < text.endIndex {
-            let lineEnd = text[lineStart...].firstIndex(of: "\n") ?? text.endIndex
+            let newline = text[lineStart...].firstIndex(of: "\n")
+            let lineEnd = newline ?? text.endIndex
             let line = String(text[lineStart..<lineEnd])
             let trimmed = MarkdownBlockParser.trimLeading(line)
+            // Only a finished line may start the unfrozen tail: a line still arriving can become something else
+            // ("2" turning into "2. " continues the list above it).
+            let canSplit = prevWasBlank && newline != nil && MarkdownBlockParser.indentWidth(line) == 0
 
             if let fence = openFence {
                 if MarkdownBlockParser.isFenceClose(trimmed, fence: fence) {
@@ -102,31 +106,17 @@ final class IncrementalMarkdownEngine {
                 }
                 prevWasBlank = false
             } else if let fence = MarkdownBlockParser.fenceStart(trimmed) {
-                if prevWasBlank && MarkdownBlockParser.indentWidth(line) == 0 {
-                    lastSafe = lineStart
-                }
+                if canSplit { lastSafe = lineStart }
                 openFence = fence
                 prevWasBlank = false
-            } else if trimmed.hasPrefix("$$") || trimmed.hasPrefix("\\[") {
-                if prevWasBlank && MarkdownBlockParser.indentWidth(line) == 0 {
-                    lastSafe = lineStart
-                }
-                let close = trimmed.hasPrefix("$$") ? "$$" : "\\]"
-                let rest = trimmed.dropFirst(2)
-                if let range = rest.range(of: close),
-                   rest[range.upperBound...].trimmingCharacters(in: .whitespaces).isEmpty,
-                   !rest[..<range.lowerBound].trimmingCharacters(in: .whitespaces).isEmpty {
-                    openMathClose = nil
-                } else {
-                    openMathClose = close
-                }
+            } else if let math = MarkdownBlockParser.mathOpening(line) {
+                if canSplit { lastSafe = lineStart }
+                openMathClose = math.closed ? nil : math.close
                 prevWasBlank = false
             } else if MarkdownBlockParser.isBlank(line) {
                 prevWasBlank = true
             } else {
-                if prevWasBlank,
-                   MarkdownBlockParser.indentWidth(line) == 0,
-                   MarkdownBlockParser.listMarker(line) == nil {
+                if canSplit, MarkdownBlockParser.listMarker(line) == nil {
                     lastSafe = lineStart
                 }
                 prevWasBlank = false
