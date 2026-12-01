@@ -54,7 +54,7 @@ extension Color {
     static let secondaryText = system(.secondaryLabel)
     static let tertiaryText = system(.tertiaryLabel)
     static let subtleFill = system(.tertiarySystemFill)
-    static let inlineCodeFill = system(.tertiarySystemFill)
+    static let inlineCodeFill = system(.quaternarySystemFill)
     static let codeBlockBackground = system(.secondarySystemBackground)
     static let hairline = system(.separator)
     static let toggleOnFill = Color("AccentColor").opacity(0.12)
@@ -184,14 +184,38 @@ extension View {
         }
     }
 
-    /// Pins `bar` along the bottom edge. On iOS 26 the content scrolling under it fades away, as under a system
-    /// bar; before that the bar gets a solid backing. A plain safe-area inset showed text around and below it.
+    /// No system fade or blur along the top edge (iOS 26+), for content that is clipped below the title bar.
+    @ViewBuilder
+    func hideTopScrollEdgeEffect() -> some View {
+        if #available(iOS 26, *) {
+            self.scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
+
+    /// Pins `bar` along the bottom edge. Content scrolling under it fades into the page, and nothing shows
+    /// below it: the system's soft edge alone left text readable under the composer.
     @ViewBuilder
     func fadingBottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        // The fade starts at the bar's own top: reaching higher, it dimmed the reply's buttons resting there.
+        let backed = bar().background {
+            LinearGradient(
+                stops: [
+                    .init(color: Color.chatBackground.opacity(0), location: 0),
+                    .init(color: Color.chatBackground.opacity(0.9), location: 0.3),
+                    .init(color: Color.chatBackground, location: 0.45),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(.container, edges: .bottom)
+            .allowsHitTesting(false)
+        }
         if #available(iOS 26, *) {
-            self.safeAreaBar(edge: .bottom, spacing: 0, content: bar)
+            self.safeAreaBar(edge: .bottom, spacing: 0) { backed }
         } else {
-            self.safeAreaInset(edge: .bottom, spacing: 0) { bar().background(Color.chatBackground) }
+            self.safeAreaInset(edge: .bottom, spacing: 0) { backed }
         }
     }
 
@@ -203,6 +227,14 @@ extension View {
         } else {
             if prominent { self.buttonStyle(.borderedProminent) } else { self.buttonStyle(.bordered) }
         }
+    }
+}
+
+/// Clips what goes above the top edge and nothing else, so content scrolled up never runs behind the title,
+/// while content running under the bottom bar stays (it fades there).
+struct TopEdgeClip: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX - 500, y: rect.minY, width: rect.width + 1_000, height: rect.height + 2_000))
     }
 }
 

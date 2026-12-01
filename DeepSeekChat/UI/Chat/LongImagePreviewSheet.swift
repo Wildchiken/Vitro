@@ -50,6 +50,8 @@ struct LongImagePreviewSheet: View {
                         .padding(DSSpacing.xxl)
                 }
             }
+            .clipShape(TopEdgeClip())
+            .hideTopScrollEdgeEffect()
             .background(Color.settingsBackground)
             .safeAreaInset(edge: .bottom, spacing: 0) { controls }
             .navigationTitle(tr("longImagePreviewTitle"))

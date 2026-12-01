@@ -325,7 +325,7 @@ struct InlineTextView: View {
                 }
                 // Non-breaking padding: a plain space let lines wrap between the padding and the code,
                 // leaving a stray grey sliver at the end of the previous line.
-                var part = AttributedString(padsInlineCode ? "\u{00A0}\(code)\u{00A0}" : code)
+                var part = AttributedString(padsInlineCode ? "\u{202F}\(code)\u{202F}" : code)
                 part.font = .system(size: max(11, fontSize * 0.875), design: .monospaced)
                 part.foregroundColor = style.textColor
                 part.backgroundColor = Color.inlineCodeFill

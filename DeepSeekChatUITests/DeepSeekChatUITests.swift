@@ -266,6 +266,38 @@ final class DeepSeekChatUITests: XCTestCase {
         row.tap()
     }
 
+    /// Dark mode: the title bar stays the page's own black. A forced bar background once drew a grey slab there
+    /// on iOS 26 (iOS 27 did not show it, so run this on 26 as well: see `scripts/uitest.sh`, `SIM_RUNTIME`).
+    func testDarkTitleBarIsPageColor() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone title bar test")
+        let app = launchApp(extraArgs: ["-previewTheme", "dark"])
+        XCTAssertTrue(chatNewChat(app).waitForExistence(timeout: 6))
+        reopenChat(app) // pushed from the list, as in the report
+        XCTAssertTrue(chatNewChat(app).waitForExistence(timeout: 6))
+        Thread.sleep(forTimeInterval: 1.5)
+        let bar = app.navigationBars.firstMatch.frame
+        let window = app.windows.firstMatch.frame
+        let image = app.screenshot().image
+        // Buttons and the title cover some points; a clean bar still leaves several black ones.
+        let darkest = stride(from: 0.08, through: 0.92, by: 0.07)
+            .map { brightness(of: image, at: CGPoint(x: window.width * $0, y: bar.minY + 2)) }
+            .min() ?? 1
+        XCTAssertLessThan(darkest, 0.03, "The title bar is not the page colour (brightness \(darkest))")
+    }
+
+    private func brightness(of image: UIImage, at point: CGPoint) -> CGFloat {
+        guard let cgImage = image.cgImage,
+              let crop = cgImage.cropping(to: CGRect(x: Int(point.x * image.scale), y: Int(point.y * image.scale), width: 1, height: 1)),
+              let context = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = context.data
+        else { return 1 }
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let pixel = data.assumingMemoryBound(to: UInt8.self)
+        return (CGFloat(pixel[0]) + CGFloat(pixel[1]) + CGFloat(pixel[2])) / (3 * 255)
+    }
+
     /// Leaving a chat with the keyboard up must not bring the keyboard back with the next chat.
     func testLeavingAChatDropsTheKeyboard() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone composer focus test")

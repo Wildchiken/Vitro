@@ -25,6 +25,12 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 
 ### Fixed
 
+- On iOS 26, chats had a grey slab as a title bar in dark mode; going back with a swipe it grew to the height of the list’s large title, covered the content and could stay behind. The bar now draws nothing and content is cut off below it.
+- Text and tables no longer show below the composer.
+- “Back to bottom” appears again when the end of a reply is hidden under the composer.
+- On short phones in landscape, the composer’s lower edge no longer sits under the keyboard.
+- Long images shrink long code lines to fit and indent the ones that still wrap; the preview no longer shows content behind its title.
+- Inline code has a smaller, lighter box, and the brand mark reads better in dark mode.
 - Sharing into Vitro from another app crashed the share extension on Send, and the content only appeared the next time Vitro was opened. Send now opens Vitro with it.
 - A reply with very deeply nested quotes or lists could crash the app.
 - A code block of a few hundred lines showed as an empty grey box.
@@ -36,7 +42,6 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 - Search results in the conversation list show no code fences or bold marks, and tapping one in a very long reply opens its start rather than its middle.
 - A streaming reply is split into the same blocks as the finished one, so loose numbered lists and display formulas no longer jump when it ends.
 - Very long replies keep the app more responsive while they stream.
-- Messages scrolled under the composer fade out instead of showing sharp below it.
 - Picking messages for a long image no longer leaves text-selection handles on the screen.
 - Message text and tables no longer show through behind the chat title; they fade out below the bar.
 - Text selection handles on messages are blue instead of black.

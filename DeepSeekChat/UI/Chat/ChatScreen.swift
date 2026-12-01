@@ -47,7 +47,11 @@ struct ChatScreen: View {
             // The stable ZStack matters: with the bar attached to the `if`/`else` content itself, SwiftUI built a new
             // composer for each branch and the old ones fought the new one for the keyboard.
             ZStack { content(sessionId) }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // minHeight 0: the list's top margin otherwise set a floor that pushed the composer under the
+                // keyboard on short screens in landscape.
+                .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                // Nothing scrolls up behind the title: cut at the top edge instead of painting the bar (see below).
+                .clipShape(TopEdgeClip())
                 .fadingBottomBar {
                     bottomDock(sessionId: sessionId)
                 }
@@ -77,9 +81,9 @@ struct ChatScreen: View {
         }
         .navigationTitle(sessionId == nil ? tr("newChatTitle") : title)
         .navigationBarTitleDisplayMode(.inline)
-        // A solid bar: with the translucent one, text and tables stayed readable behind the title.
-        .toolbarBackground(Color.chatBackground, for: .navigationBar)
-        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+        // The bar paints nothing of its own. A forced background came out grey in dark mode on iOS 26, kept the
+        // list's large-title height after a back swipe and covered the conversation.
+        .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         // System title menu: the model (also shown as the subtitle) and the conversation's own actions
         // (rename, pin, system prompt, export, delete). Keeping them here leaves the trailing side with only
         // New chat, which long titles can no longer push into the overflow menu.

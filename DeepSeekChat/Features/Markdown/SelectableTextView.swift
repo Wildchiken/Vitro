@@ -285,7 +285,7 @@ enum MarkdownAttributedBuilder {
                     .backgroundColor: UIColor(Color.inlineCodeFill)
                 ]
                 if let linkURL { attrs[.link] = linkURL }
-                result.append(NSAttributedString(string: padsInlineCode ? "\u{00A0}\(code)\u{00A0}" : code, attributes: attrs))
+                result.append(NSAttributedString(string: padsInlineCode ? "\u{202F}\(code)\u{202F}" : code, attributes: attrs))
                 lastWasCitation = false
 
             case let .emphasis(children):

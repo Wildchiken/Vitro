@@ -58,10 +58,24 @@ struct CodeBlockView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
             Divider().overlay(Color.hairline.opacity(0.6))
-            highlightedCode
+            highlightedCode(size: stillFontSize, columns: stillColumns)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Small enough that the longest line fits the picture, down to 10.5 pt: a wrapped line loses its
+    /// indentation and reads as broken code (Python especially). Only longer lines still wrap.
+    private var stillFontSize: CGFloat {
+        guard let available = imageExport?.contentWidth else { return codeFontSize }
+        let font = UIFont.monospacedSystemFont(ofSize: codeFontSize, weight: .regular)
+        let longest = Self.normalizeIndentation(code)
+            .split(separator: "\n")
+            .map { (String($0) as NSString).size(withAttributes: [.font: font]).width }
+            .max() ?? 0
+        let room = available - Self.codePadding * 2 - 2
+        guard longest > room else { return codeFontSize }
+        return max(10.5, codeFontSize * room / longest)
     }
 
     private var live: some View {
@@ -112,20 +126,29 @@ struct CodeBlockView: View {
         }
     }
 
+    /// Characters that fit one line of the still picture at its font size.
+    private var stillColumns: Int? {
+        guard let available = imageExport?.contentWidth else { return nil }
+        let font = UIFont.monospacedSystemFont(ofSize: stillFontSize, weight: .regular)
+        let advance = ("0" as NSString).size(withAttributes: [.font: font]).width
+        return Int((available - Self.codePadding * 2 - 2) / max(1, advance))
+    }
+
     private var codeText: some View {
-        highlightedCode
+        highlightedCode(size: codeFontSize)
             .textSelection(.enabled)
     }
 
-    private var highlightedCode: some View {
+    private func highlightedCode(size: CGFloat, columns: Int? = nil) -> some View {
         var text = MarkdownHighlighter.highlight(Self.normalizeIndentation(code), language: language, isDark: colorScheme == .dark)
         FindHighlight.mark(findHighlight, in: &text)
+        if let columns { text = MarkdownHighlighter.hangingWrap(text, columns: columns) }
         return VStack(alignment: .leading, spacing: Self.codeLineSpacing) {
             ForEach(Array(MarkdownHighlighter.pieces(of: text).enumerated()), id: \.offset) { _, piece in
                 Text(piece)
             }
         }
-        .font(.system(size: codeFontSize, design: .monospaced))
+        .font(.system(size: size, design: .monospaced))
         .lineSpacing(Self.codeLineSpacing)
         .padding(Self.codePadding)
         .frame(maxWidth: .infinity, alignment: .leading)

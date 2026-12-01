@@ -150,16 +150,18 @@ struct MessageListView: View {
                 .animation(reduceMotion ? nil : DSMotion.spring, value: MessagePathKey(count: path.count, lastId: lastId))
                 .environment(\.blockHeights, heights)
                 .padding(.horizontal, DSSpacing.lg)
-                .padding(.bottom, DSSpacing.md)
+                // Room between the last reply's buttons and the composer card: they nearly touched.
+                .padding(.bottom, DSSpacing.xl)
                 .frame(maxWidth: DSLayout.readableWidth)
                 .frame(maxWidth: .infinity)
             }
             // A margin as tall as the fade below, not padding: `scrollTo(anchor: .top)` honours it, so a newly
             // sent question lands under the fade rather than inside it.
             .contentMargins(.top, Self.topFadeHeight, for: .scrollContent)
-            // Bottom only: the top bar is solid (see `ChatScreen`), so nothing shows through the title.
+            // Bottom only: at the top the content is clipped under the bar (see `ChatScreen`).
             .softScrollEdges(.bottom)
-            // A solid bar alone slices the line passing under it in half; dissolve the text into it instead.
+            .hideTopScrollEdgeEffect()
+            // A clipped edge alone slices the line passing under it in half; dissolve the text into it instead.
             .overlay(alignment: .top) {
                 LinearGradient(
                     stops: [
@@ -192,10 +194,12 @@ struct MessageListView: View {
                     return ScrollObservation(isAtBottom: true, minY: geometry.visibleRect.minY)
                 }
                 let realContentBottom = max(0, geometry.contentSize.height - tailSpacerHeight)
-                let atBottom: Bool = if realContentBottom <= geometry.visibleRect.height + 4 {
+                // The scroll view runs on under the composer, where nothing shows: that part isn't "visible".
+                let covered = geometry.contentInsets.bottom
+                let atBottom: Bool = if realContentBottom <= geometry.visibleRect.height - geometry.contentInsets.top - covered + 4 {
                     true
                 } else {
-                    geometry.visibleRect.maxY >= realContentBottom - 48
+                    geometry.visibleRect.maxY - covered >= realContentBottom - 48
                 }
                 return ScrollObservation(isAtBottom: atBottom, minY: geometry.visibleRect.minY)
             } action: { _, obs in

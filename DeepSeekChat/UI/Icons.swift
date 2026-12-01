@@ -126,7 +126,8 @@ struct VitroBrandMark: View {
         let tint = colorScheme == .dark ? Color(hex: 0x7088FF) : Color(hex: 0x4D6BFE)
         ZStack {
             VitroPane(leading: true)
-                .stroke(tint.opacity(0.55), style: StrokeStyle(lineWidth: size * 0.2, lineCap: .round))
+                // On black the lighter bar needs more strength, or it reads as a muddy navy.
+                .stroke(tint.opacity(colorScheme == .dark ? 0.72 : 0.55), style: StrokeStyle(lineWidth: size * 0.2, lineCap: .round))
             VitroPane(leading: false)
                 .stroke(tint.opacity(0.92), style: StrokeStyle(lineWidth: size * 0.2, lineCap: .round))
                 .compositingGroup()

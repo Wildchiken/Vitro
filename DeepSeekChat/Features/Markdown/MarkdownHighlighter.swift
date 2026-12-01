@@ -434,6 +434,53 @@ enum MarkdownHighlighter {
         return result
     }
 
+    /// Breaks lines wider than `columns` (CJK counts two) at a space where it can, indenting the rest four
+    /// columns past the line's own indentation, so wrapped code keeps its shape in a still picture.
+    static func hangingWrap(_ text: AttributedString, columns: Int) -> AttributedString {
+        guard columns >= 20 else { return text }
+        let characters = text.characters
+        var breaks: [(at: AttributedString.Index, indent: String)] = []
+        var column = 0
+        var indent = 0
+        var inIndent = true
+        var space: (index: AttributedString.Index, column: Int)?
+        var index = characters.startIndex
+        while index < characters.endIndex {
+            let character = characters[index]
+            if character == "\n" {
+                (column, indent, inIndent, space) = (0, 0, true, nil)
+                index = characters.index(after: index)
+                continue
+            }
+            if inIndent { if character == " " { indent += 1 } else { inIndent = false } }
+            let width = (character.unicodeScalars.first?.value ?? 0) >= 0x2E80 ? 2 : 1
+            let continuation = min(indent + 4, columns / 2)
+            if column + width > columns, column > continuation {
+                if let space, space.column > continuation {
+                    breaks.append((space.index, String(repeating: " ", count: continuation)))
+                    column = continuation + column - space.column
+                } else {
+                    breaks.append((index, String(repeating: " ", count: continuation)))
+                    column = continuation
+                }
+                space = nil
+            }
+            column += width
+            index = characters.index(after: index)
+            if character == " " && !inIndent { space = (index, column) }
+        }
+        guard !breaks.isEmpty else { return text }
+        var result = AttributedString()
+        var start = text.startIndex
+        for item in breaks {
+            result += AttributedString(text[start..<item.at])
+            result += AttributedString("\n" + item.indent)
+            start = item.at
+        }
+        result += AttributedString(text[start..<text.endIndex])
+        return result
+    }
+
     /// Cuts long code at line breaks into pieces drawn one under the other. A single `Text` taller than the
     /// largest GPU texture (a few hundred lines on a 3x screen) draws nothing at all.
     static func pieces(of text: AttributedString, maxLines: Int = 80, maxLength: Int = 4_000) -> [AttributedString] {

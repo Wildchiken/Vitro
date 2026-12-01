@@ -475,6 +475,14 @@ func testMarkdownHighlighter() throws -> (coldMs: Double, warmMs: Double) {
     try check(pieces.allSatisfy { $0.characters.filter { $0 == "\n" }.count < 80 }, "At most 80 lines per piece")
     try checkEqual(pieces.map { String($0.characters) }.joined(separator: "\n"), long, "Nothing is lost between pieces")
     try checkEqual(MarkdownHighlighter.pieces(of: AttributedString("a\nb")).count, 1)
+
+    // Still pictures wrap long lines with a hanging indent instead of starting the rest at column 0.
+    let source = "    func store(_ value: String, forKey cacheKey: String, ttlSeconds: Double = 300) {\nshort"
+    let wrapped = String(MarkdownHighlighter.hangingWrap(AttributedString(source), columns: 40).characters)
+    let lines = wrapped.split(separator: "\n").map(String.init)
+    try check(lines.allSatisfy { $0.count <= 40 }, "No line over the limit: \(wrapped)")
+    try check(lines.dropFirst().dropLast().allSatisfy { $0.hasPrefix("        ") }, "Continuations are indented: \(wrapped)")
+    try checkEqual(wrapped.filter { !$0.isWhitespace }, source.filter { !$0.isWhitespace }, "Nothing is lost")
     MarkdownHighlighter.clearCache()
     return (coldMs, warmMs)
 }
