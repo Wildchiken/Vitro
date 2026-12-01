@@ -43,16 +43,14 @@ final class AppRouter {
     var pendingScrollTarget: MessageScrollTarget?
     /// Initial search text seeded under DEBUG launch arguments for UI verification.
     var initialSidebarSearchQuery: String?
+    /// Messages being picked for a long image; non-nil puts the chat in selection mode.
+    var messageSelection: MessageSelection?
     /// Search results / citation sheet.
     var sources: SourcesPayload?
     /// Rename dialog target.
     var renameTarget: SessionSummary?
     /// Delete confirmation target.
     var deleteTarget: SessionSummary?
-    /// Global Y coordinate at the bottom of the navigation bar / top chrome inside `ChatScreen`.
-    var topChromeBottomY: CGFloat = 0
-    /// Measured height of the bottom composer dock inside `ChatScreen` (0 on centered welcome).
-    var bottomDockHeight: CGFloat = 0
 
     @ObservationIgnored private let toast: any ToastPresenting
     /// Bound by `WindowSessionController.bind(settings:)` when the window joins the container.
@@ -88,8 +86,8 @@ final class AppRouter {
         sidebarToggleRequest += 1
     }
 
-    func jumpToMessage(sessionId: String, messageId: String) {
-        pendingScrollTarget = MessageScrollTarget(sessionId: sessionId, messageId: messageId)
+    func jumpToMessage(sessionId: String, messageId: String, find: FindTarget? = nil) {
+        pendingScrollTarget = MessageScrollTarget(sessionId: sessionId, messageId: messageId, find: find)
     }
 
     /// Opens account settings when no API key is configured. Returns whether a key exists.
@@ -105,6 +103,16 @@ struct MessageScrollTarget: Equatable, Sendable {
     let id = UUID()
     let sessionId: String
     let messageId: String
+    var find: FindTarget? = nil
+}
+
+/// Where a "Find in Conversation" hit sits inside its message.
+struct FindTarget: Equatable, Sendable {
+    var term: String
+    /// Top-level Markdown block of a reply; nil for the message as a whole.
+    var block: Int?
+    /// How far into that block or message the match is, from 0 to 1.
+    var position: Double
 }
 
 struct SourcesPayload: Identifiable {

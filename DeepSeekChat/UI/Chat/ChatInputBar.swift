@@ -222,13 +222,13 @@ struct ChatInputBar: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 6)
         }
-        .modifier(ComposerSurfaceModifier(isFocused: false))
+        .modifier(ComposerSurfaceModifier())
     }
 
     // MARK: - Capability Chips (always visible, like the toggles in mainstream chat apps)
 
     private var capabilityChips: some View {
-        HStack(spacing: DSSpacing.sm) {
+        HStack(spacing: DSSpacing.xs) {
             CapabilityChip(title: tr("thinkingSwitchShort"), systemImage: "atom", isOn: thinkingEnabled) {
                 withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
                     thinkingBinding.wrappedValue.toggle()
@@ -276,12 +276,11 @@ struct ChatInputBar: View {
                 plusMenu
                 trailingActionButton
             }
-            .padding(.leading, 12)
+            .padding(.leading, 10)
             .padding(.trailing, 6)
             .padding(.bottom, 4)
         }
-        .modifier(ComposerSurfaceModifier(isFocused: focused))
-        .animation(reduceMotion ? nil : DSMotion.quickSpring, value: focused)
+        .modifier(ComposerSurfaceModifier())
     }
 
     private var plusMenu: some View {
@@ -314,15 +313,11 @@ struct ChatInputBar: View {
             }
         } label: {
             Image(systemName: "plus")
-                .font(.system(size: buttonIconSize * 0.8, weight: .medium))
-                .frame(width: buttonIconSize, height: buttonIconSize)
+                .font(.system(size: buttonIconSize * 0.85, weight: .medium))
         }
         .menuStyle(.button)
         // The composer card is already glass; controls inside it stay non-glass (no glass on glass).
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.circle)
-        .controlSize(.regular)
-        .tint(Color.primaryText)
+        .buttonStyle(ComposerCircleButtonStyle(diameter: controlCircleSize))
         .frame(width: controlHitSize, height: controlHitSize)
         .disabled(voice.state != .idle)
         .accessibilityLabel(tr("composerMoreOptions"))
@@ -388,20 +383,23 @@ struct ChatInputBar: View {
         case let .send(enabled): !enabled
         default: false
         }
-        let tint: Color = switch mode {
+        // Voice, send and recording are brand-filled; stop is ink; transcribing waits in a quiet fill.
+        let fill: Color = switch mode {
+        case .mic, .send, .voiceRecording: Color.brand
         case .stop: Color.primaryText
+        case .voiceTranscribing: Color.subtleFill
+        }
+        let glyph: Color = switch mode {
+        case .mic, .send, .voiceRecording: Color.white
+        case .stop: Color(uiColor: .systemBackground)
         case .voiceTranscribing: Color.secondaryText
-        default: Color.brand
         }
         return Button {
             handleTrailingAction(mode)
         } label: {
             trailingActionLabel(for: mode)
         }
-        .modifier(ComposerPrimaryButtonStyle(prominent: mode != .voiceTranscribing))
-        .buttonBorderShape(.circle)
-        .controlSize(.regular)
-        .tint(tint)
+        .buttonStyle(ComposerCircleButtonStyle(diameter: controlCircleSize, fill: fill, glyph: glyph))
         .frame(width: controlHitSize, height: controlHitSize)
         .disabled(isDisabled)
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: mode)
@@ -429,10 +427,9 @@ struct ChatInputBar: View {
         case .voiceRecording, .mic: .system(size: buttonIconSize * 0.8, weight: .medium)
         }
 
-        // System prominent glass button draws the filled circle, disabled and pressed states.
         Image(systemName: symbolName)
             .font(iconFont)
-            .frame(width: buttonIconSize, height: buttonIconSize)
+            .frame(width: controlCircleSize, height: controlCircleSize)
             .contentTransition(.symbolEffect(.replace.downUp.byLayer))
             .symbolEffect(.variableColor.iterative.dimInactiveLayers, isActive: mode == .voiceRecording)
             .symbolEffect(.bounce.up, value: sendTrigger)
@@ -463,6 +460,9 @@ struct ChatInputBar: View {
             micTrigger += 1
             voice.cancel()
         case .send:
+            // Tapping Send means the user is done typing: drop the keyboard so the reply has the screen.
+            // A hardware-keyboard Return (onSubmit) keeps focus for the next message.
+            focused = false
             send()
         case .mic:
             container.windows.markFocused(windowSession)

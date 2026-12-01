@@ -1,2 +1,3 @@
 "NSCameraUsageDescription" = "Used to take photos and send them as attachments.";
 "NSMicrophoneUsageDescription" = "Used for voice input. Recordings are sent to the configured API service for transcription.";
+"NSPhotoLibraryAddUsageDescription" = "Used to save conversation images you create to your photo library.";

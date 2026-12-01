@@ -23,6 +23,15 @@ struct DeepSeekChatTestRunner {
             try testReplyLogicAndLayout()
             print("[PASS] ReplyLogic + ReplyLayoutBuilder")
 
+            try testReplyAnswerMarkdown()
+            print("[PASS] Exported replies show the answer only; a refused answer stays hidden")
+
+            try testRelativeTimeFollowsInterfaceLanguage()
+            print("[PASS] Relative times are written in the interface language")
+
+            try testConversationFind()
+            print("[PASS] Find in conversation: one hit per block, plain snippets, refused text hidden")
+
             let mdBench = try await MainActor.run {
                 try testIncrementalMarkdownEngine()
             }
@@ -91,6 +100,9 @@ struct DeepSeekChatTestRunner {
             try testTypographyMetricsMathPlaceholderAndCitationPunctuation()
             print("[PASS] Math placeholder metrics sizing & citation punctuation spacing")
 
+            try testTableColumnSizing()
+            print("[PASS] Table column widths fill the screen, wrap long cells and fall back to scrolling")
+
             try await testBackgroundGenerationNotificationAndInterruptionContinue()
             print("[PASS] Background generation notifications, interruption flag & continue + preview backfill")
 
@@ -127,7 +139,7 @@ struct DeepSeekChatTestRunner {
             try testModelLineupAndThinkingEffortEncoding()
             print("[PASS] Model lineup (flash / v4-pro), legacy id mapping & output_config.effort encoding")
 
-            print("ALL 36 TEST SUITES PASSED")
+            print("ALL 39 TEST SUITES PASSED")
         } catch {
             fputs("TEST FAILURE: \(error)\n", stderr)
             exit(1)

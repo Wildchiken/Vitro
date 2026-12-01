@@ -18,7 +18,7 @@ struct SystemPromptSettingsView: View {
                             if trimmedCurrent == preset.prompt {
                                 Image(systemName: "checkmark")
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(Color.brand)
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {

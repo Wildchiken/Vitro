@@ -319,7 +319,9 @@ struct RootView: View {
             windowSession.toast.show(error, style: .error)
             readAloud.error = nil
         }
-        .tint(Color.brand)
+        // Neutral window tint: toolbar buttons, menu icons and pickers read as ink. Anything that should be
+        // blue (an on state, send, links, the Settings sheet) asks for `Color.brand` itself.
+        .tint(Color.primaryText)
         .preferredColorScheme(settings.theme.colorScheme)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: settings.theme)
         .environment(\.locale, settings.locale.foundationLocale)

@@ -19,6 +19,7 @@ FILES=(
   DeepSeekChat/Core/Chat/UploadExtensions.swift
   DeepSeekChat/Core/Chat/DraftPersistence.swift
   DeepSeekChat/Core/Chat/SessionSearchIndex.swift
+  DeepSeekChat/Core/Chat/ConversationFind.swift
   DeepSeekChat/Core/Chat/SessionRepository.swift
   DeepSeekChat/Core/Chat/ActiveStreamState.swift
   DeepSeekChat/Core/Chat/ChatStore*.swift

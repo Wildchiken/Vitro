@@ -66,6 +66,17 @@ enum L10n {
         return text
     }
 
+    /// "just now", "5 minutes ago", "yesterday" in the interface language. Formatting with no locale follows
+    /// the device's region settings, which put English words inside Chinese sentences.
+    static func timeAgo(_ date: Date, now: Date = Date(), locale: AppLocale) -> String {
+        // Under a minute Foundation says "now" / "现在", and "现在更新" reads as "update now".
+        guard now.timeIntervalSince(date) >= 60 else { return t("justNow", locale: locale) }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = locale.foundationLocale
+        formatter.dateTimeStyle = .named
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
     /// Interface language for the whole process. It follows the iOS per-app language setting, and iOS
     /// relaunches the app when that changes, so it never changes under a running UI. Previews assign it.
     @MainActor static var locale: AppLocale = .current

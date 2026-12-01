@@ -24,7 +24,7 @@ struct APIProfilesView: View {
                             if isActive {
                                 Image(systemName: "checkmark")
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(Color.brand)
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {

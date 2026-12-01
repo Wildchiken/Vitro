@@ -8,14 +8,20 @@ struct CodeBlockView: View {
     var isStreaming: Bool
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.markdownImageExport) private var imageExport
+    @Environment(\.findHighlight) private var findHighlight
     @ScaledMetric(relativeTo: .footnote) private var codeFontSize: CGFloat = 13.5
     @State private var showDiagram = true
     @State private var wrapLines = false
     @State private var canScrollRight = false
+    @State private var codeScroll = ScrollPosition(edge: .leading)
+    @State private var codeWidth: CGFloat = 0
     @State private var showFullScreenDiagram = false
     @State private var copied = false
     @State private var copyTrigger = 0
     @State private var copyTask: Task<Void, Never>?
+
+    private static let codePadding: CGFloat = 13
 
     private var isMermaid: Bool {
         language.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "mermaid"
@@ -27,6 +33,38 @@ struct CodeBlockView: View {
     }
 
     var body: some View {
+        Group {
+            if imageExport != nil {
+                still
+            } else {
+                live
+            }
+        }
+        .background(Color.codeBlockBackground)
+        .clipShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
+                .stroke(Color.hairline, lineWidth: 0.5)
+        )
+    }
+
+    /// In a still picture: the language, then every line wrapped. A diagram is drawn by a web view, so it
+    /// appears as its source.
+    private var still: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label)
+                .font(DSFont.caption.weight(.medium))
+                .foregroundStyle(Color.secondaryText)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            Divider().overlay(Color.hairline.opacity(0.6))
+            highlightedCode
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var live: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider().overlay(Color.hairline.opacity(0.6))
@@ -41,6 +79,15 @@ struct CodeBlockView: View {
                         .padding(.trailing, 24)
                 }
                 .accessibilityIdentifier("codeBlock.horizontalScroll")
+                .scrollPosition($codeScroll)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { codeWidth = $0 }
+                .task(id: findHighlight) {
+                    guard findHighlight != nil else { return }
+                    // After a layout pass, so the visible width is known.
+                    try? await Task.sleep(for: .milliseconds(100))
+                    guard !Task.isCancelled else { return }
+                    revealFoundText()
+                }
                 .onScrollGeometryChange(for: Bool.self) { geometry in
                     geometry.contentSize.width > geometry.containerSize.width + 2
                         && geometry.visibleRect.maxX < geometry.contentSize.width - 2
@@ -60,24 +107,39 @@ struct CodeBlockView: View {
                 }
             }
         }
-        .background(Color.codeBlockBackground)
-        .clipShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
-                .stroke(Color.hairline, lineWidth: 0.5)
-        )
         .sheet(isPresented: $showFullScreenDiagram) {
             MermaidFullScreenSheet(code: code)
         }
     }
 
     private var codeText: some View {
-        Text(MarkdownHighlighter.highlight(Self.normalizeIndentation(code), language: language, isDark: colorScheme == .dark))
+        highlightedCode
+            .textSelection(.enabled)
+    }
+
+    private var highlightedCode: some View {
+        var text = MarkdownHighlighter.highlight(Self.normalizeIndentation(code), language: language, isDark: colorScheme == .dark)
+        FindHighlight.mark(findHighlight, in: &text)
+        return Text(text)
             .font(.system(size: codeFontSize, design: .monospaced))
             .lineSpacing(3.5)
-            .textSelection(.enabled)
-            .padding(13)
+            .padding(Self.codePadding)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A found term far along a long line starts off screen; scroll the line sideways to it.
+    private func revealFoundText() {
+        let text = Self.normalizeIndentation(code)
+        guard let term = findHighlight, codeWidth > 0,
+              let match = text.range(of: term, options: ConversationFind.options) else { return }
+        let lineStart = text[..<match.lowerBound].lastIndex(of: "\n").map { text.index(after: $0) } ?? text.startIndex
+        let font = UIFont.monospacedSystemFont(ofSize: codeFontSize, weight: .regular)
+        func width(_ part: Substring) -> CGFloat {
+            (String(part) as NSString).size(withAttributes: [.font: font]).width
+        }
+        let start = Self.codePadding + width(text[lineStart..<match.lowerBound])
+        guard start + width(text[match]) > codeWidth - Self.codePadding else { return }
+        codeScroll.scrollTo(x: max(0, start - codeWidth / 3))
     }
 
     private var header: some View {

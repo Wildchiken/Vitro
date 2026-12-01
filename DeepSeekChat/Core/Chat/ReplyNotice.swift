@@ -59,6 +59,19 @@ struct ReplyNotice: Hashable, Sendable {
         return nil
     }
 
+    /// The Markdown a reply shows as its answer, without the thinking and search steps: the text after the last
+    /// of them, then any template answer. A refused reply's discarded text stays hidden.
+    static func answerMarkdown(_ reply: AssistantMessage, locale: AppLocale) -> String {
+        let answer = reply.stopReason == .refusal
+            ? nil
+            : ReplyLayoutBuilder.build(reply, streaming: false).answer?.markdown
+        let notice = describe(reply, locale: locale)
+        return [answer, notice?.presentation == .response ? notice?.text : nil]
+            .compactMap { $0?.trimmingCharacters(in: .newlines) }
+            .joined(separator: "\n\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     @MainActor
     static func describe(_ reply: AssistantMessage) -> ReplyNotice? {
         describe(reply, locale: L10n.locale)

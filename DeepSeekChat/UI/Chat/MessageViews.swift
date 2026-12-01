@@ -111,6 +111,7 @@ struct UserMessageView: View, Equatable {
     @Environment(\.windowSession) private var windowSession
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.findHighlight) private var findHighlight
     @Namespace private var bubbleNS
     @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = MarkdownStyle.body.baseFontSize
     @State private var editing = false
@@ -136,7 +137,10 @@ struct UserMessageView: View, Equatable {
                 HStack {
                     Spacer(minLength: 56)
                     SelectableAttributedText(
-                        attributedText: MarkdownAttributedBuilder.plainUserMessage(message.content, fontSize: bodyFontSize),
+                        attributedText: FindHighlight.marked(
+                            findHighlight,
+                            MarkdownAttributedBuilder.plainUserMessage(message.content, fontSize: bodyFontSize)
+                        ),
                         renderSignature: userTextSignature,
                         fillAvailableWidth: false,
                         accessibilitySummary: message.content
@@ -170,6 +174,10 @@ struct UserMessageView: View, Equatable {
             actions.editTitle = tr("editMessage")
             actions.onEdit = { startEditing() }
         }
+        actions.more = MessageMenuItems.standard(
+            sessionId: sessionId, messageId: message.id, text: message.content,
+            container: container, windowSession: windowSession
+        )
         return actions
     }
 
@@ -179,6 +187,7 @@ struct UserMessageView: View, Equatable {
         hasher.combine(Int((bodyFontSize * 10).rounded()))
         hasher.combine(colorScheme == .dark)
         hasher.combine(busy)
+        hasher.combine(findHighlight)
         return hasher.finalize()
     }
 

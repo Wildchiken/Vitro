@@ -32,6 +32,7 @@ struct MarkdownImageView: View {
     var alt: String
 
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.markdownImageExport) private var imageExport
     @State private var activeURLString: String
     @State private var loadState: RemoteImageLoadState = .idle
     @State private var decodedImage: UIImage?
@@ -70,6 +71,15 @@ struct MarkdownImageView: View {
         Group {
             if let image = resolvedLoadedImage {
                 loadedImageView(image)
+            } else if imageExport != nil {
+                // Nothing is fetched for a still picture: it names the image and where it lives.
+                cardContent(
+                    iconName: "photo",
+                    isLoading: false,
+                    subtitle: displayHost,
+                    isError: false,
+                    cardShape: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
+                )
             } else if httpsURL == nil {
                 blockedCard
             } else {

@@ -14,10 +14,18 @@ struct MessageEditMenuActions {
     var onRegenerate: (@MainActor () -> Void)?
     var editTitle: String?
     var onEdit: (@MainActor () -> Void)?
+    /// Further message-level items (quote, share, select for image), listed after the built-in ones.
+    var more: [MessageMenuItem] = []
 
     var isEmpty: Bool {
-        onCopyAll == nil && onReadAloud == nil && onRegenerate == nil && onEdit == nil
+        onCopyAll == nil && onReadAloud == nil && onRegenerate == nil && onEdit == nil && more.isEmpty
     }
+}
+
+struct MessageMenuItem {
+    var title: String
+    var systemImage: String
+    var action: @MainActor () -> Void
 }
 
 private struct MessageEditMenuActionsKey: EnvironmentKey {
@@ -57,6 +65,8 @@ struct SelectableAttributedText: UIViewRepresentable {
         view.isSelectable = true
         view.isScrollEnabled = false
         view.backgroundColor = .clear
+        // Set directly, as in the composer: an inherited tint leaves the selection handles black.
+        view.tintColor = UIColor(named: "AccentColor") ?? .tintColor
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.dataDetectorTypes = []
@@ -185,6 +195,12 @@ struct SelectableAttributedText: UIViewRepresentable {
                     Task { @MainActor in action() }
                 })
             }
+            for item in editActions.more {
+                let action = item.action
+                extras.append(UIAction(title: item.title, image: UIImage(systemName: item.systemImage)) { _ in
+                    Task { @MainActor in action() }
+                })
+            }
             guard !extras.isEmpty else { return nil }
             let messageGroup = UIMenu(title: "", options: .displayInline, children: extras)
             // Message actions first, so Edit / Copy full message are on the first page of the edit menu.
@@ -219,7 +235,8 @@ enum MarkdownAttributedBuilder {
         style: MarkdownStyle,
         sources: [Source],
         isDark: Bool,
-        renderedMath: [MathRenderKey: MathSnapshot]
+        renderedMath: [MathRenderKey: MathSnapshot],
+        padsInlineCode: Bool = true
     ) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let baseUIWeight = uiFontWeight(weight)
@@ -268,7 +285,7 @@ enum MarkdownAttributedBuilder {
                     .backgroundColor: UIColor(Color.inlineCodeFill)
                 ]
                 if let linkURL { attrs[.link] = linkURL }
-                result.append(NSAttributedString(string: "\u{00A0}\(code)\u{00A0}", attributes: attrs))
+                result.append(NSAttributedString(string: padsInlineCode ? "\u{00A0}\(code)\u{00A0}" : code, attributes: attrs))
                 lastWasCitation = false
 
             case let .emphasis(children):

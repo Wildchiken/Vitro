@@ -86,40 +86,27 @@ struct ToastOverlay: View {
 
     @Environment(\.windowSession) private var windowSession
     @Environment(\.openURL) private var openURL
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var errorTrigger = 0
     @State private var successTrigger = 0
 
     var body: some View {
         let center = windowSession.toast
-        let router = windowSession.router
-        let dockAtBottom = isSheetContext || horizontalSizeClass == .regular
 
-        GeometryReader { proxy in
-            let overlayTopY = proxy.frame(in: .global).minY
-            let navBarClearance = max(0, router.topChromeBottomY - overlayTopY)
-            let bottomOffset: CGFloat = if isSheetContext {
-                DSSpacing.lg
-            } else if router.bottomDockHeight > 0 {
-                router.bottomDockHeight + DSSpacing.sm
+        // Over a chat or the list a notice comes down onto the title bar, so it never sits on the text being
+        // read. Sheets keep it at the bottom, clear of their own title bar.
+        VStack(spacing: 0) {
+            if isSheetContext {
+                Spacer(minLength: 0)
+                toastView(center: center)
+                    .padding(.bottom, DSSpacing.lg)
             } else {
-                DSSpacing.xl
+                toastView(center: center)
+                    .padding(.top, DSSpacing.xxs)
+                Spacer(minLength: 0)
             }
-
-            VStack(spacing: 0) {
-                if dockAtBottom {
-                    Spacer(minLength: 0)
-                    toastView(center: center, dockAtBottom: true)
-                        .padding(.bottom, bottomOffset)
-                } else {
-                    toastView(center: center, dockAtBottom: false)
-                        .padding(.top, navBarClearance + DSSpacing.xs)
-                    Spacer(minLength: 0)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: center.current)
         .onChange(of: center.current?.id) { _, _ in
             guard let style = center.current?.style else { return }
@@ -134,73 +121,55 @@ struct ToastOverlay: View {
     }
 
     @ViewBuilder
-    private func toastView(center: ToastCenter, dockAtBottom: Bool) -> some View {
+    private func toastView(center: ToastCenter) -> some View {
         if let toast = center.current {
-            let shape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
-            let edge: Edge = dockAtBottom ? .bottom : .top
+            let edge: Edge = isSheetContext ? .bottom : .top
             let transition: AnyTransition = reduceMotion
                 ? .opacity
                 : .move(edge: edge).combined(with: .opacity)
+            // A short confirmation stays small; anything to read or act on takes the width.
+            let isConfirmation = toast.style != .error && toast.link == nil && toast.action == nil
+            let icon: NoticeIcon? = switch toast.style {
+            case .error: .error
+            case .success: .success
+            case .info: nil
+            }
 
-            HStack(spacing: DSSpacing.xs) {
-                switch toast.style {
-                case .error:
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(DSFont.rowTitle.weight(.medium))
-                        .foregroundStyle(Color.errorText)
-                case .success:
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(DSFont.rowTitle.weight(.medium))
-                        .foregroundStyle(Color.successText)
-                case .info:
-                    EmptyView()
-                }
-                Text(toast.text)
-                    .font(DSFont.rowTitle)
-                    .foregroundStyle(Color.primaryText)
-                    .multilineTextAlignment(.leading)
+            NoticeCard(
+                icon: icon,
+                text: toast.text,
+                stretches: !isConfirmation,
+                // Solid, so nothing underneath shows through; sheets have a grey background of their own.
+                fill: isSheetContext ? Color(.secondarySystemGroupedBackground) : Color.elevatedFill,
+                staysShort: true
+            ) {
                 if let link = toast.link, let title = toast.linkTitle {
                     Button(title) { openURL(link) }
-                        .font(DSFont.rowTitle.weight(.semibold))
-                        .foregroundStyle(Color.brandText)
                 }
                 if let action = toast.action {
                     Button(action.title) {
                         action.handler()
                         center.dismiss()
                     }
-                    .font(DSFont.rowTitle.weight(.semibold))
-                    .foregroundStyle(Color.brandText)
                 }
             }
-            .padding(.leading, toast.style == .error ? DSSpacing.lg + 2 : DSSpacing.lg)
-            .padding(.trailing, DSSpacing.lg)
-            .padding(.vertical, DSSpacing.sm)
-            .overlay(alignment: .leading) {
-                if toast.style == .error {
-                    Capsule()
-                        .fill(Color.errorText)
-                        .frame(width: 3)
-                        .padding(.leading, 6)
-                        .padding(.vertical, 8)
-                }
-            }
-            .floatingGlass(in: shape)
-            .padding(.horizontal, DSSpacing.xl)
-            .contentShape(shape)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("toast.banner")
-            .transition(transition)
+            .contentShape(RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
             .onTapGesture { center.dismiss() }
             .gesture(
                 DragGesture(minimumDistance: 10)
                     .onEnded { value in
-                        let dismissed = dockAtBottom
+                        let dismissed = isSheetContext
                             ? value.translation.height > 12
                             : value.translation.height < -12
                         if dismissed { center.dismiss() }
                     }
             )
+            .shadow(color: .black.opacity(0.16), radius: 16, y: 6)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("toast.banner")
+            .frame(maxWidth: 480)
+            .padding(.horizontal, DSSpacing.md)
+            .transition(transition)
             .id(toast.id)
         }
     }

@@ -549,6 +549,35 @@ func testLegacySessionSwitchesFallbackAndOverride() async throws {
     try checkEqual(store.resolvedThinking(for: "legacy-s2"), true)
 }
 
+func testTableColumnSizing() throws {
+    // Everything fits on one line: columns grow in proportion and fill the width.
+    let roomy = TableColumnSizing.widths(minimum: [50, 50], ideal: [60, 120], available: 360)
+    try checkEqual(roomy, [120, 240])
+
+    // A long column wraps; the short one keeps its single line and the total matches the screen.
+    let squeezed = TableColumnSizing.widths(minimum: [83, 83, 83], ideal: [76, 114, 300], available: 370)
+    try checkEqual(squeezed[0], 76, "A column narrower than the floor is never squeezed")
+    try check(abs(squeezed.reduce(0, +) - 370) < 0.001, "Widths must add up to the available width, got \(squeezed)")
+    try check(squeezed[1] > 83 && squeezed[2] > squeezed[1], "Spare room goes to the squeezed columns, got \(squeezed)")
+
+    // Too many columns: the minimums come back and the caller scrolls.
+    let wide = TableColumnSizing.widths(minimum: Array(repeating: 83, count: 6), ideal: Array(repeating: 120, count: 6), available: 370)
+    try checkEqual(wide, Array(repeating: 83, count: 6))
+
+    // A still picture cannot scroll, so the same columns are all shrunk into the width.
+    let still = TableColumnSizing.widths(
+        minimum: Array(repeating: 83, count: 6), ideal: Array(repeating: 120, count: 6),
+        available: 342, shrinksToFit: true
+    )
+    try check(abs(still.reduce(0, +) - 342) < 0.001, "Every column stays inside the picture, got \(still)")
+    try checkEqual(still, Array(repeating: 57, count: 6))
+
+    try checkEqual(TableColumnSizing.widths(minimum: [83], ideal: [200], available: .infinity), [200])
+
+    let text = "Swift 缓存 → fast"
+    try checkEqual(TableColumnSizing.unbreakableRuns(in: text).map { String(text[$0]) }, ["Swift", "缓", "存", "→", "fast"])
+}
+
 func testTypographyMetricsMathPlaceholderAndCitationPunctuation() throws {
     let emc2 = MathPlaceholderMetrics.inlineFootprint(latex: "E = mc^2", fontSize: 16.5)
     try check(emc2.width >= 62.0, "E = mc^2 placeholder width should match/slightly exceed KaTeX width (~65pt), got \(emc2.width)")

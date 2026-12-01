@@ -23,6 +23,8 @@ final class SettingsViewModel {
     var verifyingKey = false
     var keyError: String?
     var testingConnection = false
+    var refreshingModels = false
+    var modelRefreshError: String?
     var connectionStatus: StatusMessage?
 
     // Model picker (single source of truth)
@@ -128,6 +130,27 @@ final class SettingsViewModel {
                 keyError = tr("commonNetworkErrorToast")
             default:
                 keyError = tr("apiKeyVerificationFailed", ["message": error.localizedDescription])
+            }
+        }
+    }
+
+    /// Pulls the model list from the active endpoint (`GET /models`) and keeps it for this profile, so a
+    /// model the provider adds later is one tap away.
+    func refreshModels() async {
+        guard container.settings.hasAPIKey, !refreshingModels else { return }
+        refreshingModels = true
+        modelRefreshError = nil
+        defer { refreshingModels = false }
+        do {
+            let models = try await container.client.verifyAPIKey(container.settings.apiConfig)
+            let unique = models.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+            container.settings.availableModels = unique
+            toast.show(tr("modelsRefreshed", ["count": String(unique.count)]), style: .success)
+        } catch {
+            modelRefreshError = switch APIErrorCondition.classify(error) {
+            case .unauthorized: tr("apiKeyInvalid")
+            case .network: tr("commonNetworkErrorToast")
+            default: error.localizedDescription
             }
         }
     }

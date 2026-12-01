@@ -15,6 +15,8 @@ struct ChatScreen: View {
     @Environment(\.windowSession) private var windowSession
     @State private var exportedFile: ExportedChatFile?
     @State private var exportTempDir: URL?
+    @State private var showFind = false
+    @State private var longImageRequest: LongImageRequest?
 #if DEBUG
     @State private var debugRemoteImageRequests = RemoteImageLoader.shared.debugRequestCount
 #endif
@@ -61,45 +63,9 @@ struct ChatScreen: View {
             }
 #endif
         }
-        .onGeometryChange(for: CGSize.self) { proxy in
-            CGSize(width: proxy.size.width, height: proxy.frame(in: .global).minY)
-        } action: { size in
-            if abs(router.topChromeBottomY - size.height) > 0.5 {
-                router.topChromeBottomY = size.height
-            }
-        }
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: DSSpacing.xs) {
-                if !store.saveErrors.isEmpty {
-                    let cardShape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
-                    HStack(spacing: DSSpacing.sm) {
-                        DSIconView(icon: .warning, relativeTo: .footnote, size: 14)
-                            .foregroundStyle(Color.errorText)
-                        Text(tr("sessionSaveFailed"))
-                            .font(DSFont.caption)
-                            .foregroundStyle(Color.primaryText)
-                            .lineLimit(2)
-                        Spacer(minLength: DSSpacing.xxs)
-                        Button(tr("retry")) {
-                            store.retrySave()
-                        }
-                        .font(DSFont.caption.weight(.semibold))
-                        .foregroundStyle(Color.brandText)
-                    }
-                    .padding(.horizontal, DSSpacing.md + 2)
-                    .padding(.vertical, DSSpacing.sm)
-                    .background(Color.errorFill, in: cardShape)
-                    .background(Color.chatBackground, in: cardShape)
-                    .overlay(cardShape.stroke(Color.errorText.opacity(0.28), lineWidth: 1))
-                    .padding(.horizontal, DSSpacing.lg)
-                    .padding(.top, DSSpacing.xxs)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
-
-                if router.showNotificationPrimer {
-                    notificationPrimerBanner
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+            if !store.saveErrors.isEmpty || router.showNotificationPrimer {
+                noticeStrip
             }
         }
         .onChange(of: store.saveErrors.isEmpty) { _, isEmpty in
@@ -109,17 +75,41 @@ struct ChatScreen: View {
         }
         .navigationTitle(sessionId == nil ? tr("newChatTitle") : title)
         .navigationBarTitleDisplayMode(.inline)
+        // A solid bar: with the translucent one, text and tables stayed readable behind the title.
+        .toolbarBackground(Color.chatBackground, for: .navigationBar)
+        .toolbarBackgroundVisibility(.visible, for: .navigationBar)
         // System title menu: the model (also shown as the subtitle) and the conversation's own actions
         // (rename, pin, system prompt, export, delete). Keeping them here leaves the trailing side with only
         // New chat, which long titles can no longer push into the overflow menu.
-        .toolbarTitleMenu {
-            modelMenuItems(sessionId: sessionId)
+        // Attached only when a conversation exists: even an empty title menu draws a chevron, and a new chat
+        // has its own model menu below. On a background view, so the screen is not rebuilt when it appears.
+        .background {
             if let sessionId {
-                Divider()
-                conversationMenuItems(sessionId: sessionId)
+                Color.clear
+                    .toolbarTitleMenu {
+                        modelMenuItems(sessionId: sessionId)
+                        Divider()
+                        conversationMenuItems(sessionId: sessionId)
+                    }
             }
         }
-        .modifier(ModelSubtitle(text: AppSettings.modelDisplayInfo(for: store.resolvedModel(for: sessionId)).shortName))
+        .modifier(ModelSubtitle(text: sessionId == nil ? "" : modelShortName(for: sessionId)))
+        .sheet(isPresented: $showFind) {
+            if let sessionId, let session = store.session(sessionId) {
+                FindInConversationSheet(session: session, locale: settings.locale) { hit, term in
+                    router.jumpToMessage(
+                        sessionId: sessionId, messageId: hit.messageId,
+                        find: FindTarget(term: term, block: hit.block, position: hit.position)
+                    )
+                }
+                .presentationDragIndicator(.visible)
+            }
+        }
+        .sheet(item: $longImageRequest) { request in
+            LongImagePreviewSheet(request: request, settings: settings) {
+                router.messageSelection = nil
+            }
+        }
         .sheet(item: $exportedFile, onDismiss: {
             cleanupExportTempDir()
         }) { item in
@@ -127,13 +117,26 @@ struct ChatScreen: View {
                 .ignoresSafeArea()
         }
         .toolbar {
-
+            // A new chat has no title yet, so the title position is the model switcher: full name and chevron.
             if sessionId == nil {
-                // Same single button as in a conversation, dimmed, so the top bar keeps its shape.
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {} label: { Image(systemName: "square.and.pencil") }
-                        .disabled(true)
-                        .accessibilityLabel(tr("newChat"))
+                ToolbarItem(placement: .principal) {
+                    Menu {
+                        modelMenuItems(sessionId: nil)
+                    } label: {
+                        HStack(spacing: DSSpacing.xxs) {
+                            Text(AppSettings.modelDisplayInfo(for: store.resolvedModel(for: nil)).name)
+                                .font(DSFont.navTitle)
+                                .foregroundStyle(Color.primaryText)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.secondaryText)
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(AppSettings.modelDisplayInfo(for: store.resolvedModel(for: nil)).name)
+                    .accessibilityIdentifier("chat.modelMenu")
                 }
             }
 
@@ -169,49 +172,40 @@ struct ChatScreen: View {
         }
     }
 
-    private var notificationPrimerBanner: some View {
-        let cardShape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
-        return HStack(spacing: DSSpacing.sm) {
-            Image(systemName: "bell.badge")
-                .font(DSFont.rowTitle)
-                .foregroundStyle(Color.brandText)
-                .accessibilityHidden(true)
-
-            Text(tr("notificationPrimerMessage"))
-                .font(DSFont.caption)
-                .foregroundStyle(Color.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: DSSpacing.xxs)
-
-            Button(tr("notificationPrimerEnable")) {
-                Task {
-                    _ = await container.notifications.requestProminentAuthorization()
-                    router.showNotificationPrimer = false
+    /// Standing notices, under the title bar. The strip is solid from edge to edge, so the conversation
+    /// starts below it instead of showing around the cards.
+    private var noticeStrip: some View {
+        VStack(spacing: DSSpacing.xs) {
+            if !store.saveErrors.isEmpty {
+                NoticeCard(icon: .error, text: tr("sessionSaveFailed")) {
+                    Button(tr("retry")) {
+                        store.retrySave()
+                    }
                 }
             }
-            .font(DSFont.caption.weight(.semibold))
-            .foregroundStyle(Color.brandText)
 
-            Button {
-                router.showNotificationPrimer = false
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Color.secondaryText)
-                    .frame(minWidth: 28, minHeight: 28)
-                    .contentShape(Rectangle())
+            if router.showNotificationPrimer {
+                NoticeCard(
+                    icon: .symbol("bell.badge"),
+                    text: tr("notificationPrimerMessage"),
+                    dismissLabel: tr("notificationPrimerDismiss"),
+                    onDismiss: { router.showNotificationPrimer = false }
+                ) {
+                    Button(tr("notificationPrimerEnable")) {
+                        Task {
+                            _ = await container.notifications.requestProminentAuthorization()
+                            router.showNotificationPrimer = false
+                        }
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("chat.notificationPrimer")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(tr("notificationPrimerDismiss"))
         }
-        .padding(.horizontal, DSSpacing.md + 2)
-        .padding(.vertical, DSSpacing.sm)
-        .background(Color.elevatedFill, in: cardShape)
-        .overlay(cardShape.stroke(Color.hairline, lineWidth: 0.75))
         .padding(.horizontal, DSSpacing.lg)
         .padding(.top, DSSpacing.xxs)
-        .accessibilityIdentifier("chat.notificationPrimer")
+        .frame(maxWidth: .infinity)
+        .background { Color.chatBackground }
     }
 
     /// Models offered for this chat: presets, models the API reported, and the current one.
@@ -225,6 +219,10 @@ struct ChatScreen: View {
             result.append(current)
         }
         return result
+    }
+
+    private func modelShortName(for sessionId: String?) -> String {
+        AppSettings.modelDisplayInfo(for: store.resolvedModel(for: sessionId)).shortName
     }
 
     @ViewBuilder
@@ -272,6 +270,13 @@ struct ChatScreen: View {
             }
         }
 
+        Button {
+            showFind = true
+        } label: {
+            Label(tr("findInChat"), systemImage: "magnifyingglass")
+        }
+        .disabled(!canExport)
+
         Picker(selection: systemPromptSelection) {
             Text(tr("systemPromptFollowGlobal")).tag(Optional<String>.none)
             ForEach(presets) { preset in
@@ -311,6 +316,11 @@ struct ChatScreen: View {
             } label: {
                 Label(tr("exportPDF"), systemImage: "doc.richtext")
             }
+            Button {
+                startImageSelection(sessionId)
+            } label: {
+                Label(tr("exportLongImage"), systemImage: "photo.on.rectangle")
+            }
         } label: {
             Label(tr("exportConversation"), systemImage: "square.and.arrow.up")
         }
@@ -343,6 +353,24 @@ struct ChatScreen: View {
         }
     }
 
+    private func selectableIds(_ sessionId: String) -> [String] {
+        guard let session = store.session(sessionId) else { return [] }
+        return Branches.visibleMessages(session).compactMap { SnapshotItem($0, locale: settings.locale)?.id }
+    }
+
+    /// Starts picking messages for a long image, with the latest question and answer already ticked.
+    private func startImageSelection(_ sessionId: String) {
+        let ids = selectableIds(sessionId)
+        dismissKeyboard()
+        router.messageSelection = MessageSelection(sessionId: sessionId, ids: Set(ids.suffix(2)))
+    }
+
+    private func previewLongImage(_ sessionId: String) {
+        guard let selection = router.messageSelection, let session = store.session(sessionId) else { return }
+        let messages = Branches.visibleMessages(session).filter { selection.ids.contains($0.id) }
+        longImageRequest = LongImageRequest(session: session, messages: messages)
+    }
+
     private func cleanupExportTempDir() {
         if let dir = exportTempDir {
             exportTempDir = nil
@@ -353,7 +381,14 @@ struct ChatScreen: View {
     @ViewBuilder
     private func bottomDock(sessionId: String?) -> some View {
         VStack(spacing: DSSpacing.xs) {
-            ChatInputBar(sessionId: sessionId)
+            if let sessionId, router.messageSelection?.sessionId == sessionId {
+                MessageSelectionBar(sessionId: sessionId, allIds: selectableIds(sessionId)) {
+                    previewLongImage(sessionId)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                ChatInputBar(sessionId: sessionId)
+            }
             // Shown once, on the new-chat screen; inside a conversation it only took space.
             if sessionId == nil {
                 Text(tr("contentCaveat"))
@@ -368,15 +403,10 @@ struct ChatScreen: View {
         }
         .padding(.top, DSSpacing.xs)
         .padding(.bottom, DSSpacing.xs)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.height
-        } action: { height in
-            if abs(router.bottomDockHeight - height) > 0.5 {
-                router.bottomDockHeight = height
-            }
-        }
-        .onDisappear {
-            router.bottomDockHeight = 0
+        .animation(DSMotion.quickSpring, value: router.messageSelection == nil)
+        .onChange(of: sessionId) { _, _ in
+            // Selection belongs to one conversation; switching chats leaves selection mode.
+            router.messageSelection = nil
         }
     }
 
@@ -420,24 +450,38 @@ func timeOfDayGreeting(for date: Date = Date()) -> String {
     }
 }
 
-/// Welcome: brand mark and one greeting line, nothing else (design spec).
+/// Welcome: brand mark and one greeting line, nothing else. Starter prompts are opt-in
+/// (Settings › General) and then sit above the composer as plain text rows.
 struct CompactWelcomeView: View {
+    @Environment(\.appContainer) private var container
+    @Environment(\.windowSession) private var windowSession
+    @State private var usedCount = 0
+
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
-                VStack(spacing: DSSpacing.lg) {
-                    VitroBrandMark(size: 48)
-                    // Large and regular weight: it reads as a sentence, not a heading.
-                    Text(timeOfDayGreeting())
-                        .font(.title2)
-                        .foregroundStyle(Color.primaryText)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("welcome.greeting")
+                VStack(spacing: 0) {
+                    Spacer(minLength: DSSpacing.lg)
+                    VStack(spacing: DSSpacing.lg) {
+                        VitroBrandMark(size: 48)
+                        Text(timeOfDayGreeting())
+                            .font(.title3.weight(.semibold))
+                            .foregroundStyle(Color.primaryText)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("welcome.greeting")
+                    }
+                    Spacer(minLength: DSSpacing.lg)
+                    if !prompts.isEmpty {
+                        // Indented to line up with the text inside the composer below.
+                        promptRows
+                            .padding(.horizontal, DSSpacing.sm)
+                    }
                 }
-                .padding(.horizontal, DSSpacing.lg)
-                // Slightly above center, like the spec mockup.
-                .frame(maxWidth: .infinity, minHeight: proxy.size.height * 0.85)
+                .padding(.horizontal, DSSpacing.xl)
+                .frame(maxWidth: 560)
+                // Without prompts the mark sits slightly above center.
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height * (prompts.isEmpty ? 0.9 : 1))
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
@@ -445,6 +489,42 @@ struct CompactWelcomeView: View {
             .onTapGesture { dismissKeyboard() }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+
+    private var prompts: [String] {
+        guard container.settings.showQuickPrompts, container.settings.hasAPIKey else { return [] }
+        return Array(container.settings.quickPrompts
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .prefix(6))
+    }
+
+    private var promptRows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(prompts.enumerated()), id: \.offset) { index, prompt in
+                Button {
+                    use(prompt)
+                } label: {
+                    Text(prompt)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.secondaryText)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(TactileScaleButtonStyle(scale: 0.98))
+                .accessibilityIdentifier("welcome.quickPrompt.\(index)")
+            }
+        }
+        .sensoryFeedback(.selection, trigger: usedCount)
+    }
+
+    private func use(_ prompt: String) {
+        let key = windowSession.draftKey(for: nil)
+        let existing = container.drafts.draft(for: key).text
+        let body = prompt.hasSuffix("\n") || prompt.hasSuffix(" ") ? prompt : prompt + "\n"
+        container.drafts.setText(existing.isEmpty ? body : body + existing, for: key)
+        usedCount += 1
+        windowSession.router.focusComposer()
     }
 }
 

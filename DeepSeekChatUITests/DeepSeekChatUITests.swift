@@ -108,10 +108,11 @@ final class DeepSeekChatUITests: XCTestCase {
 
         let header = app.staticTexts["搜索结果 (1)"]
         XCTAssertTrue(header.waitForExistence(timeout: 6))
-        // Native list page: system search field; settings and new chat in the bottom toolbar.
+        // Native list page: system search field. The bottom buttons are put away while searching, because the
+        // keyboard showed them through.
         XCTAssertTrue(app.searchFields.firstMatch.exists)
-        XCTAssertTrue(app.buttons["sidebar.settingsButton"].exists)
-        XCTAssertTrue(app.buttons["sidebar.newChatButton"].exists)
+        XCTAssertFalse(app.buttons["sidebar.settingsButton"].exists)
+        XCTAssertFalse(app.buttons["sidebar.newChatButton"].exists)
 
         let matchedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "质能等价")).firstMatch
         XCTAssertTrue(matchedRow.waitForExistence(timeout: 4))
@@ -332,6 +333,7 @@ final class DeepSeekChatUITests: XCTestCase {
 
         let listNewChat = app.buttons["sidebar.newChatButton"]
         XCTAssertTrue(listNewChat.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["sidebar.settingsButton"].exists, "Settings sits beside New chat on the list")
         listNewChat.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["welcome.greeting"].waitForExistence(timeout: 4), "New chat from the list opens the welcome screen")
     }
@@ -340,14 +342,16 @@ final class DeepSeekChatUITests: XCTestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone AX3 welcome layout test")
         let app = launchApp(extraArgs: ["-previewTheme", "light", "-previewWelcome", "-previewContentSize", "AX3"])
 
-        XCTAssertTrue(app.navigationBars["新对话"].waitForExistence(timeout: 6), "The top bar shows the chat title")
-        XCTAssertTrue(app.staticTexts["Flash"].exists, "The model is shown as the title's subtitle")
+        XCTAssertTrue(app.navigationBars["新对话"].waitForExistence(timeout: 6))
+        let modelMenu = app.buttons["chat.modelMenu"]
+        XCTAssertTrue(modelMenu.waitForExistence(timeout: 3), "A new chat's top bar carries the model menu")
+        XCTAssertEqual(modelMenu.label, "DeepSeek Flash")
 
         // Welcome is just the mark and one greeting; at AX3 it must still be fully visible.
         let greeting = app.staticTexts["welcome.greeting"]
         XCTAssertTrue(greeting.waitForExistence(timeout: 3))
         XCTAssertTrue(greeting.isHittable)
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "welcome.exampleCard")).firstMatch.exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "welcome.quickPrompt")).firstMatch.exists, "Quick prompts are off by default")
 
         let caveat = app.staticTexts["内容由 AI 生成，请仔细甄别"]
         for _ in 0..<2 where !caveat.exists || !caveat.isHittable {

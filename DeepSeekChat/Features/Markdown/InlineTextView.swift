@@ -81,9 +81,13 @@ struct InlineTextView: View {
     var sources: [Source]
     var isStreaming: Bool = false
     var allowNativeSelection: Bool = true
+    /// Off in narrow table cells, where the padding can wrap onto a line of its own as an empty grey sliver.
+    var padsInlineCode: Bool = true
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.markdownImageExport) private var imageExport
+    @Environment(\.findHighlight) private var findHighlight
     @State private var renderedMath: [MathRenderKey: MathSnapshot] = [:]
     @State private var stableGlyphCount: Int
     @State private var trackedGlyphTotal: Int
@@ -96,7 +100,8 @@ struct InlineTextView: View {
         style: MarkdownStyle,
         sources: [Source],
         isStreaming: Bool = false,
-        allowNativeSelection: Bool = true
+        allowNativeSelection: Bool = true,
+        padsInlineCode: Bool = true
     ) {
         self.nodes = nodes
         self.fontSize = fontSize
@@ -105,6 +110,7 @@ struct InlineTextView: View {
         self.sources = sources
         self.isStreaming = isStreaming
         self.allowNativeSelection = allowNativeSelection
+        self.padsInlineCode = padsInlineCode
         let estimate = Self.estimateGlyphCount(nodes, sources: sources)
         _stableGlyphCount = State(initialValue: isStreaming ? 0 : .max)
         _trackedGlyphTotal = State(initialValue: estimate)
@@ -172,6 +178,7 @@ struct InlineTextView: View {
         hasher.combine(Int((fontSize * 10).rounded()))
         hasher.combine(style)
         hasher.combine(isDark)
+        hasher.combine(findHighlight)
         hasher.combine(sources.map(\.index))
         for key in mathKeys {
             hasher.combine(key)
@@ -183,9 +190,11 @@ struct InlineTextView: View {
 
     var body: some View {
         Group {
-            if !isStreaming && allowNativeSelection {
+            if let imageExport {
+                StillAttributedText(attributedText: stillText(for: imageExport))
+            } else if !isStreaming && allowNativeSelection {
                 SelectableAttributedText(
-                    attributedText: MarkdownAttributedBuilder.build(
+                    attributedText: FindHighlight.marked(findHighlight, MarkdownAttributedBuilder.build(
                         nodes: nodes,
                         fontSize: fontSize,
                         weight: weight,
@@ -193,7 +202,7 @@ struct InlineTextView: View {
                         sources: sources,
                         isDark: isDark,
                         renderedMath: renderedMath
-                    ),
+                    )),
                     renderSignature: renderSignature,
                     fillAvailableWidth: true
                 )
@@ -259,6 +268,27 @@ struct InlineTextView: View {
             }
     }
 
+    /// The text for a still picture. Formulas with no picture yet are reported to the exporter.
+    private func stillText(for export: MarkdownImageExport) -> NSAttributedString {
+        for key in mathKeys where MathSnapshotStore.shared.cachedSnapshot(for: key) == nil {
+            export.needs(key)
+        }
+        let text = NSMutableAttributedString(attributedString: MarkdownAttributedBuilder.build(
+            nodes: nodes,
+            fontSize: fontSize,
+            weight: weight,
+            style: style,
+            sources: sources,
+            isDark: isDark,
+            renderedMath: [:],
+            padsInlineCode: padsInlineCode
+        ))
+        // Drawn outside a text view, a link attribute turns the text system blue instead of the link color it
+        // already has. Nothing in a picture can be tapped.
+        text.removeAttribute(.link, range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
     private func buildText() -> Text {
         var segments: [Text] = []
         var buffer = AttributedString()
@@ -266,6 +296,7 @@ struct InlineTextView: View {
 
         func flushAttributed() {
             if !buffer.characters.isEmpty {
+                FindHighlight.mark(findHighlight, in: &buffer)
                 segments.append(Text(buffer))
                 buffer = AttributedString()
             }
@@ -294,7 +325,7 @@ struct InlineTextView: View {
                 }
                 // Non-breaking padding: a plain space let lines wrap between the padding and the code,
                 // leaving a stray grey sliver at the end of the previous line.
-                var part = AttributedString("\u{00A0}\(code)\u{00A0}")
+                var part = AttributedString(padsInlineCode ? "\u{00A0}\(code)\u{00A0}" : code)
                 part.font = .system(size: max(11, fontSize * 0.875), design: .monospaced)
                 part.foregroundColor = style.textColor
                 part.backgroundColor = Color.inlineCodeFill

@@ -15,6 +15,8 @@ struct MessageListView: View {
 
     /// Conversations up to this many messages lay out eagerly (see `MessageStack`).
     private static let eagerLayoutLimit = 40
+    /// How far below the navigation bar text fades out.
+    private static let topFadeHeight: CGFloat = 24
 
     @Environment(\.appContainer) private var container
     @Environment(\.windowSession) private var windowSession
@@ -30,7 +32,20 @@ struct MessageListView: View {
     @State private var didRestoreScroll = false
     @State private var lastSeenLastId: String?
     @State private var highlightedMessageId: String?
-    @State private var highlightClearTask: Task<Void, Never>?
+    @State private var findMark: FindMark?
+    @State private var jumpTask: Task<Void, Never>?
+    @State private var builtRows = BuiltRows()
+    @State private var heights = BlockHeights()
+
+    /// Rows the stack has built. A plain class: tracking them must not redraw the list.
+    private final class BuiltRows {
+        var ids: Set<String> = []
+    }
+
+    private struct FindMark: Equatable {
+        var messageId: String
+        var term: String
+    }
 
     var body: some View {
         let store = container.chatStore
@@ -88,8 +103,13 @@ struct MessageListView: View {
                                 }
                             }
                         }
+                        .environment(\.findHighlight, findMark?.messageId == message.id ? findMark?.term : nil)
+                        .modifier(MessageSelectModifier(sessionId: session.id, messageId: message.id))
                         .id(message.id)
+                        .onAppear { builtRows.ids.insert(message.id) }
+                        .onDisappear { builtRows.ids.remove(message.id) }
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                            heights.values[message.id] = height
                             if message.id == lastUserId {
                                 anchoredUserHeight = height
                             } else if message.id == lastId {
@@ -128,12 +148,32 @@ struct MessageListView: View {
                     }
                 }
                 .animation(reduceMotion ? nil : DSMotion.spring, value: MessagePathKey(count: path.count, lastId: lastId))
+                .environment(\.blockHeights, heights)
                 .padding(.horizontal, DSSpacing.lg)
-                .padding(.vertical, DSSpacing.md)
+                .padding(.bottom, DSSpacing.md)
                 .frame(maxWidth: DSLayout.readableWidth)
                 .frame(maxWidth: .infinity)
             }
-            .softScrollEdges(.all)
+            // A margin as tall as the fade below, not padding: `scrollTo(anchor: .top)` honours it, so a newly
+            // sent question lands under the fade rather than inside it.
+            .contentMargins(.top, Self.topFadeHeight, for: .scrollContent)
+            // Bottom only: the top bar is solid (see `ChatScreen`), so nothing shows through the title.
+            .softScrollEdges(.bottom)
+            // A solid bar alone slices the line passing under it in half; dissolve the text into it instead.
+            .overlay(alignment: .top) {
+                LinearGradient(
+                    stops: [
+                        .init(color: Color.chatBackground, location: 0),
+                        .init(color: Color.chatBackground.opacity(0.75), location: 0.4),
+                        .init(color: Color.chatBackground.opacity(0), location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: Self.topFadeHeight)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
             .defaultScrollAnchor(.bottom)
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { newHeight in
@@ -208,8 +248,9 @@ struct MessageListView: View {
             .onChange(of: lastId) { oldLastId, newLastId in
                 guard newLastId != lastSeenLastId else { return }
                 lastSeenLastId = newLastId
-                guard windowSession.router.pendingScrollTarget?.sessionId != session.id,
-                      highlightedMessageId == nil else { return }
+                guard windowSession.router.pendingScrollTarget?.sessionId != session.id else { return }
+                // A new message wins over a search jump that is still marked.
+                endJump()
                 if streaming, let uid = lastUserId {
                     anchoredUserMessageId = uid
                     anchoredReplyHeight = 0
@@ -234,30 +275,9 @@ struct MessageListView: View {
                 guard let target = windowSession.router.pendingScrollTarget,
                       target.sessionId == session.id,
                       path.contains(where: { $0.id == target.messageId }) else { return }
-                windowSession.router.pendingScrollTarget = nil
-                autoFollow = false
-                anchoredUserMessageId = nil
-                highlightedMessageId = target.messageId
-                try? await Task.sleep(for: .milliseconds(60))
-                guard !Task.isCancelled else { return }
-                withAnimation(reduceMotion ? nil : DSMotion.spring) {
-                    proxy.scrollTo(target.messageId, anchor: .center)
-                }
-                highlightClearTask?.cancel()
-                highlightClearTask = Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(1.8))
-                    guard !Task.isCancelled else { return }
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) {
-                        if highlightedMessageId == target.messageId {
-                            highlightedMessageId = nil
-                        }
-                    }
-                }
+                jump(to: target, in: path.map(\.id), proxy: proxy)
             }
-            .onDisappear {
-                highlightClearTask?.cancel()
-                highlightClearTask = nil
-            }
+            .onDisappear { endJump() }
             .background {
                 if let activeStream {
                     StreamAutoScrollProbe(stream: activeStream) {
@@ -268,7 +288,8 @@ struct MessageListView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if !isAtBottom {
+                // Out of the way while a found term is marked: the match can sit right under it.
+                if !isAtBottom && findMark == nil {
                     Button {
                         anchoredUserMessageId = nil
                         autoFollow = streaming
@@ -292,6 +313,73 @@ struct MessageListView: View {
                 }
             }
             .animation(reduceMotion ? nil : DSMotion.quickSpring, value: isAtBottom)
+        }
+    }
+
+    /// Scrolls to a message picked from search and marks it for a moment. Runs in its own task: clearing the
+    /// target changes the identifier of the task that noticed it, which would cancel the scroll before it ran.
+    private func jump(to target: MessageScrollTarget, in ids: [String], proxy: ScrollViewProxy) {
+        autoFollow = false
+        anchoredUserMessageId = nil
+        highlightedMessageId = target.find == nil ? target.messageId : nil
+        findMark = target.find.map { FindMark(messageId: target.messageId, term: $0.term) }
+        jumpTask?.cancel()
+        jumpTask = Task { @MainActor in
+            // One layout pass for a chat that has only just appeared.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            await bringIntoBeing(target.messageId, among: ids, proxy: proxy)
+            guard !Task.isCancelled else { return }
+            if let find = target.find {
+                let block = find.block.map { ConversationFind.blockID(target.messageId, $0) }
+                // Twice: rows built by the first scroll can move what is above the match.
+                for _ in 0..<2 {
+                    // What fits on screen goes a little above the middle. Something taller is scrolled to the
+                    // match itself: the anchor that lines up the same fraction of both keeps it in view.
+                    let height = heights.values[block ?? target.messageId] ?? .infinity
+                    let anchor = UnitPoint(x: 0.5, y: height < viewportHeight * 0.6 ? 0.4 : find.position)
+                    proxy.scrollTo(target.messageId, anchor: anchor)
+                    if let block { proxy.scrollTo(block, anchor: anchor) }
+                    try? await Task.sleep(for: .milliseconds(80))
+                    guard !Task.isCancelled else { return }
+                }
+            } else {
+                withAnimation(reduceMotion ? nil : DSMotion.spring) {
+                    proxy.scrollTo(target.messageId, anchor: .center)
+                }
+            }
+            if windowSession.router.pendingScrollTarget?.id == target.id {
+                windowSession.router.pendingScrollTarget = nil
+            }
+            try? await Task.sleep(for: .seconds(target.find == nil ? 1.8 : 4))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) {
+                highlightedMessageId = nil
+                findMark = nil
+            }
+        }
+    }
+
+    private func endJump() {
+        jumpTask?.cancel()
+        jumpTask = nil
+        highlightedMessageId = nil
+        findMark = nil
+    }
+
+    /// A lazy list only guesses where a row it has not built is, and the same scroll guesses the same way again.
+    /// Stepping halfway from the nearest built row, then again, gets there.
+    private func bringIntoBeing(_ id: String, among ids: [String], proxy: ScrollViewProxy) async {
+        guard let goal = ids.firstIndex(of: id) else { return }
+        for _ in 0..<12 {
+            guard !builtRows.ids.contains(id), !Task.isCancelled else { return }
+            let nearest = ids.indices
+                .filter { builtRows.ids.contains(ids[$0]) }
+                .min { abs($0 - goal) < abs($1 - goal) }
+            let distance = (nearest ?? goal) - goal
+            let step = abs(distance) > 3 ? goal + distance / 2 : goal
+            proxy.scrollTo(ids[step], anchor: distance > 0 ? .top : .bottom)
+            try? await Task.sleep(for: .milliseconds(50))
         }
     }
 

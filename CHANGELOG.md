@@ -4,6 +4,34 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- **Long images**: pick messages in a conversation and turn them into one shareable image. A preview shows it before sharing, with a signature block naming the model that answered (can be turned off). Replies are drawn as in the chat, with formulas, tables and highlighted code; wide content wraps or shrinks instead of being cut off. Citation numbers are left out, and Mermaid diagrams appear as their source.
+- **Message menu**: long-press a message to quote it in a reply, share it, or start picking messages for an image.
+- **Find in conversation**: search the open chat. The keyboard is ready right away, results are readable text with one entry per matching paragraph, code block, table or list, and tapping one scrolls to it with the match highlighted, sideways too in long code lines and wide tables.
+- **Model list refresh**: fetch every model the current service offers with one tap (or pull to refresh). The list is kept per API profile across launches.
+- **Quick prompts**: optional starter lines on the new chat screen, off by default, editable in Settings › General.
+
+### Changed
+
+- The conversation list is flat titles under date labels, and New Chat is a labelled button beside Settings.
+- On a new chat the top bar shows the full model name as a switcher; the dimmed New Chat button is gone.
+- Composer switches are outlined capsules and `+` is an outlined button.
+- Toolbar buttons and menus use the text color; blue marks the main action, "on" states, links and the actions in Settings.
+- Tables fit the screen and wrap their text. Only a table with too many columns for that scrolls sideways, fading at the cut-off edge.
+- Tapping Send closes the keyboard. A hardware-keyboard Return still keeps it open for the next message.
+- If the API key can't be saved to the Keychain, Vitro says so instead of showing it as saved.
+
+### Fixed
+
+- Message text and tables no longer show through behind the chat title; they fade out below the bar.
+- Text selection handles on messages are blue instead of black.
+- The conversation search field stays visible at accessibility text sizes.
+- Tapping a result in the conversation list's search scrolls to that message and the highlight fades. Before, the chat opened without scrolling and the highlight stayed.
+- Notices no longer sit on the conversation text. Short-lived ones come down over the title bar; standing ones (notifications, a save that failed) sit below it with the conversation starting underneath. All notices, including the cards under a failed or interrupted reply, share one look.
+- On iPhone, the list's New Chat and Settings buttons no longer show through the keyboard while searching, or cover the composer while a chat slides in.
+- The model list's "updated" time is written in the app's language; the Chinese screen could read "now更新".
+
 ## [1.0.0] - 2026-11-29
 
 First public release. Vitro is an unofficial native iPhone and iPad client for DeepSeek-compatible APIs, built with SwiftUI and no third-party Swift packages.

@@ -24,6 +24,17 @@ struct GeneralSettingsDetailView: View {
                 }
 
                 LocationSettingsView()
+
+                NavigationLink {
+                    QuickPromptsSettingsView(settings: container.settings)
+                } label: {
+                    Label {
+                        Text(tr("quickPromptsTitle"))
+                    } icon: {
+                        Image(systemName: "text.bubble")
+                            .foregroundStyle(Color.secondaryText)
+                    }
+                }
             } footer: {
                 Text(tr("generalSectionFooter"))
             }
@@ -67,5 +78,70 @@ struct GeneralSettingsDetailView: View {
         case .denied, .notDetermined:
             return tr("notificationsStatusOff")
         }
+    }
+}
+
+/// Edits the starter prompts shown on the empty chat screen.
+struct QuickPromptsSettingsView: View {
+    @Bindable var settings: AppSettings
+    @State private var items: [String] = []
+    @FocusState private var focusedIndex: Int?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(tr("quickPromptsShow"), isOn: $settings.showQuickPrompts)
+                    .tint(Color.brand)
+                    .accessibilityIdentifier("settings.quickPrompts.show")
+            } footer: {
+                Text(tr("quickPromptsFooter"))
+            }
+
+            Section {
+                ForEach(items.indices, id: \.self) { index in
+                    TextField(tr("quickPromptsPlaceholder"), text: Binding(
+                        get: { items.indices.contains(index) ? items[index] : "" },
+                        set: { if items.indices.contains(index) { items[index] = $0; save() } }
+                    ), axis: .vertical)
+                    .lineLimit(1...4)
+                    .focused($focusedIndex, equals: index)
+                }
+                .onDelete { offsets in
+                    items.remove(atOffsets: offsets)
+                    save()
+                }
+                .onMove { from, to in
+                    items.move(fromOffsets: from, toOffset: to)
+                    save()
+                }
+
+                if items.count < 6 {
+                    Button {
+                        items.append("")
+                        save()
+                        focusedIndex = items.count - 1
+                    } label: {
+                        Text(tr("quickPromptsAdd"))
+                    }
+                }
+            }
+
+            if settings.customQuickPrompts != nil {
+                Section {
+                    Button(tr("quickPromptsReset")) {
+                        settings.customQuickPrompts = nil
+                        items = settings.quickPrompts
+                    }
+                }
+            }
+        }
+        .navigationTitle(tr("quickPromptsTitle"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { EditButton() }
+        .onAppear { items = settings.quickPrompts }
+    }
+
+    private func save() {
+        settings.customQuickPrompts = items
     }
 }

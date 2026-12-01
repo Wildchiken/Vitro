@@ -93,6 +93,11 @@ final class AppSettings: SettingsProviding {
         static let apiProfiles = "chat-demo:api-profiles"
         static let activeProfileId = "chat-demo:active-profile-id"
         static let customSystemPrompt = "chat-demo:system-prompt"
+        static let modelCatalog = "vitro:model-catalog"
+        static let modelCatalogUpdated = "vitro:model-catalog-updated"
+        static let quickPrompts = "vitro:quick-prompts"
+        static let showQuickPrompts = "vitro:quick-prompts-enabled"
+        static let longImageShowsModelInfo = "vitro:long-image-model-info"
     }
 
     static let defaultProfileId = "default"
@@ -219,8 +224,63 @@ final class AppSettings: SettingsProviding {
         didSet { defaults.set(customSystemPrompt, forKey: Keys.customSystemPrompt) }
     }
 
-    /// Transient list populated when verifying/testing the API endpoint (`GET /models`).
-    var availableModels: [String] = []
+    /// Models the active profile's endpoint reported (`GET /models`), kept per profile across launches so a
+    /// newly released model shows up after one refresh without a code change.
+    var availableModels: [String] = [] {
+        didSet {
+            guard !isSwitchingProfile else { return }
+            var catalog = Self.decodeCatalog(defaults.data(forKey: Keys.modelCatalog))
+            var stamps = Self.decodeStamps(defaults.data(forKey: Keys.modelCatalogUpdated))
+            catalog[activeProfileId] = availableModels
+            stamps[activeProfileId] = availableModels.isEmpty ? nil : Date()
+            defaults.set(try? JSONEncoder().encode(catalog), forKey: Keys.modelCatalog)
+            defaults.set(try? JSONEncoder().encode(stamps), forKey: Keys.modelCatalogUpdated)
+            availableModelsUpdatedAt = stamps[activeProfileId]
+        }
+    }
+    /// When `availableModels` was last fetched for the active profile.
+    private(set) var availableModelsUpdatedAt: Date?
+
+    /// Starter prompts are off by default: the new chat screen is just the mark and a greeting.
+    var showQuickPrompts: Bool {
+        didSet { defaults.set(showQuickPrompts, forKey: Keys.showQuickPrompts) }
+    }
+
+    /// Whether an exported long image names the model(s) that answered.
+    var longImageShowsModelInfo: Bool {
+        didSet { defaults.set(longImageShowsModelInfo, forKey: Keys.longImageShowsModelInfo) }
+    }
+
+    /// Starter prompts shown when `showQuickPrompts` is on. `nil` means the built-in, localized set.
+    var customQuickPrompts: [String]? {
+        didSet {
+            if let customQuickPrompts {
+                defaults.set(customQuickPrompts, forKey: Keys.quickPrompts)
+            } else {
+                defaults.removeObject(forKey: Keys.quickPrompts)
+            }
+        }
+    }
+
+    var quickPrompts: [String] { customQuickPrompts ?? Self.defaultQuickPrompts() }
+
+    @MainActor
+    static func defaultQuickPrompts() -> [String] {
+        [tr("quickPromptPolish"), tr("quickPromptTranslate"), tr("quickPromptExplain"), tr("quickPromptSummarize")]
+    }
+
+    private static func decodeCatalog(_ data: Data?) -> [String: [String]] {
+        data.flatMap { try? JSONDecoder().decode([String: [String]].self, from: $0) } ?? [:]
+    }
+
+    private static func decodeStamps(_ data: Data?) -> [String: Date] {
+        data.flatMap { try? JSONDecoder().decode([String: Date].self, from: $0) } ?? [:]
+    }
+
+    private func loadCatalog(for profileId: String) {
+        availableModels = Self.decodeCatalog(defaults.data(forKey: Keys.modelCatalog))[profileId] ?? []
+        availableModelsUpdatedAt = Self.decodeStamps(defaults.data(forKey: Keys.modelCatalogUpdated))[profileId]
+    }
     /// Transient balance info fetched for the currently active API profile.
     var accountBalance: AccountBalance? = nil
     var isLoadingBalance = false
@@ -298,6 +358,12 @@ final class AppSettings: SettingsProviding {
         thinkingEffort = defaults.string(forKey: Keys.thinkingEffort).flatMap(ThinkingEffort.init(rawValue:)) ?? .default
         search = defaults.bool(forKey: Keys.search)
         hasSeenOnboarding = defaults.bool(forKey: Keys.hasSeenOnboarding)
+        customQuickPrompts = defaults.stringArray(forKey: Keys.quickPrompts)
+        showQuickPrompts = defaults.bool(forKey: Keys.showQuickPrompts)
+        longImageShowsModelInfo = defaults.object(forKey: Keys.longImageShowsModelInfo) as? Bool ?? true
+        isSwitchingProfile = true
+        loadCatalog(for: selected.id)
+        isSwitchingProfile = false
     }
 
     var activeProfile: APIProfile {
@@ -318,7 +384,7 @@ final class AppSettings: SettingsProviding {
         apiBaseURL = target.baseURL
         model = target.model
         apiKey = keychain.get(account: Self.keychainAccount(for: target.id))
-        availableModels = []
+        loadCatalog(for: target.id)
         accountBalance = nil
         defaults.set(target.baseURL, forKey: Keys.apiBaseURL)
         defaults.set(target.model, forKey: Keys.model)

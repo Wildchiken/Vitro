@@ -59,10 +59,20 @@ struct SidebarView: View {
         list
             .navigationTitle(tr("sidebarChats"))
             .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $query, isPresented: $isSearchPresented, prompt: tr("searchSessions"))
+            // Always shown: with automatic display the field is missing at accessibility text sizes.
+            .searchable(
+                text: $query,
+                isPresented: $isSearchPresented,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: tr("searchSessions")
+            )
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .toolbar { bottomToolbar }
+            // Both bottom bars are put away while searching: the keyboard is translucent, and New chat glowed
+            // through it.
+            .toolbar { sidebarToolbar }
+            .toolbarVisibility(isSearchPresented ? .hidden : .automatic, for: .bottomBar)
+            .modifier(BottomBar(isShown: isStackRoot && !isSearchPresented) { stackRootBar })
             .task(id: "\(settings.activeProfileId)|\(settings.hasAPIKey)|\(settings.apiBaseURL)") {
                 await refreshBalanceIfNeeded()
             }
@@ -103,31 +113,76 @@ struct SidebarView: View {
         windowSession.activeSessionId = sessionId
     }
 
-    /// Bottom toolbar: Settings on the leading side; on iPhone, New chat on the trailing side (on iPad
-    /// New chat lives in the chat's top bar, which stays visible with or without the sidebar).
+    /// iPad sidebar: Settings in the bottom toolbar (New chat lives in the chat's top bar, which stays visible
+    /// with or without the sidebar).
     @ToolbarContentBuilder
-    private var bottomToolbar: some ToolbarContent {
-        ToolbarItemGroup(placement: .bottomBar) {
-            Button {
-                router.openSettings(settings.hasAPIKey ? .root : .accountAndAPI)
-            } label: {
-                Image(systemName: "gearshape")
+    private var sidebarToolbar: some ToolbarContent {
+        if !isStackRoot {
+            ToolbarItemGroup(placement: .bottomBar) {
+                settingsButton()
+                Spacer()
             }
-            .accessibilityLabel(tr("settings"))
-            .accessibilityValue(footerDetail ?? "")
-            .accessibilityIdentifier("sidebar.settingsButton")
+        }
+    }
+
+    /// iPhone: Settings on the leading side, New chat on the trailing side as the screen's one filled button.
+    /// Drawn as part of the page, not as a toolbar: a toolbar stayed on top of the chat while the chat slid in,
+    /// covering its composer.
+    private var stackRootBar: some View {
+        HStack {
+            stackRootSettingsButton
 
             Spacer()
 
-            if isStackRoot {
-                Button(action: startNewChat) {
+            Button(action: startNewChat) {
+                HStack(spacing: DSSpacing.xs) {
                     Image(systemName: "square.and.pencil")
+                        .font(.title3.weight(.medium))
+                    Text(tr("newChatTitle"))
+                        .font(DSFont.body.weight(.semibold))
                 }
-                .disabled(store.importingHistory)
-                .accessibilityLabel(tr("newChat"))
-                .accessibilityIdentifier("sidebar.newChatButton")
+                .frame(height: Self.barLabelHeight)
+                .padding(.horizontal, DSSpacing.xxs)
             }
+            .glassButtonStyle(prominent: true)
+            .tint(Color.brand)
+            .disabled(store.importingHistory)
+            .accessibilityLabel(tr("newChat"))
+            .accessibilityIdentifier("sidebar.newChatButton")
         }
+        // The sizes and place of the system bar it stands in for.
+        .controlSize(.regular)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.horizontal, DSSpacing.xl + DSSpacing.xxs)
+        .padding(.bottom, -DSSpacing.xs)
+    }
+
+    /// A glass circle on iOS 26, a bare symbol before it, as toolbar buttons are drawn.
+    @ViewBuilder
+    private var stackRootSettingsButton: some View {
+        let button = settingsButton(labelSize: Self.barLabelHeight)
+            .font(.title2)
+            .tint(Color.primaryText)
+        if #available(iOS 26, *) {
+            button.buttonStyle(.glass).buttonBorderShape(.circle)
+        } else {
+            button.buttonStyle(.borderless)
+        }
+    }
+
+    /// With the glass around it, a label this high makes a button as tall as the system bar's (48 pt).
+    private static let barLabelHeight: CGFloat = 32
+
+    private func settingsButton(labelSize: CGFloat? = nil) -> some View {
+        Button {
+            router.openSettings(settings.hasAPIKey ? .root : .accountAndAPI)
+        } label: {
+            Image(systemName: "gearshape")
+                .frame(width: labelSize, height: labelSize)
+        }
+        .accessibilityLabel(tr("settings"))
+        .accessibilityValue(footerDetail ?? "")
+        .accessibilityIdentifier("sidebar.settingsButton")
     }
 
     private func startNewChat() {
@@ -176,7 +231,6 @@ struct SidebarView: View {
                 Text(tr("noSessionsHint"))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGroupedBackground))
         } else if isSearchActive && filtered.isEmpty && !store.isSearching {
             ContentUnavailableView.search(text: query)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -193,9 +247,10 @@ struct SidebarView: View {
                             ProgressView().controlSize(.mini)
                         }
                     }
+                    .modifier(SessionHeaderStyle(flat: isStackRoot))
                 }
             }
-            .listStyle(.sidebar)
+            .modifier(SessionListStyle(flat: isStackRoot))
         } else {
             let groups = SessionGroups.group(filtered)
             // iPad keeps the current chat selected in the sidebar. On iPhone the list is the root of a stack:
@@ -209,15 +264,18 @@ struct SidebarView: View {
                 List {
                     groupedSections(groups)
                 }
-                .listStyle(.sidebar)
+                .modifier(SessionListStyle(flat: true))
             }
         }
     }
 
     private func groupedSections(_ groups: [SessionGroups.Group]) -> some View {
         ForEach(groups) { group in
-            Section(group.label) {
+            Section {
                 sessionRows(group.sessions)
+            } header: {
+                Text(group.label)
+                    .modifier(SessionHeaderStyle(flat: isStackRoot))
             }
         }
     }
@@ -229,7 +287,13 @@ struct SidebarView: View {
         }
     }
 
-    /// One line per chat: title plus a spinner while it is generating. Snippets appear only in search results.
+    /// Large text fills the row, so it needs more air to stay apart from its neighbours.
+    private var flatRowInsets: EdgeInsets {
+        let vertical: CGFloat = dynamicTypeSize.isAccessibilitySize ? 12 : 4
+        return EdgeInsets(top: vertical, leading: 16, bottom: vertical, trailing: 16)
+    }
+
+    /// One line per chat: the title (plus a spinner while it is generating). Snippets appear only in search results.
     private func sessionRow(_ session: SessionSummary) -> some View {
         HStack(spacing: DSSpacing.sm) {
             Text(session.title.isEmpty ? tr("untitledChat") : session.title)
@@ -242,6 +306,8 @@ struct SidebarView: View {
                 ProgressView().controlSize(.mini)
             }
         }
+        .listRowInsets(isStackRoot ? flatRowInsets : nil)
+        .listRowSeparator(isStackRoot ? .hidden : .automatic)
         .contentShape(Rectangle())
         .simultaneousGesture(
             TapGesture().onEnded {
@@ -303,6 +369,8 @@ struct SidebarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowInsets(isStackRoot ? EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16) : nil)
+        .listRowSeparator(.hidden)
         .modifier(SessionDragModifier(session: session, isPad: isPad, disabled: store.importingHistory))
         .contextMenu {
             sessionMenuItems(for: session)
@@ -476,3 +544,57 @@ struct SidebarView: View {
         .preferredColorScheme(.dark)
 }
 #endif
+
+/// A bar of the page's own along its bottom edge. On iOS 26 the content fades under it as under a system bar.
+private struct BottomBar<Bar: View>: ViewModifier {
+    var isShown: Bool
+    @ViewBuilder var bar: Bar
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.safeAreaBar(edge: .bottom) {
+                if isShown { bar }
+            }
+        } else {
+            content.safeAreaInset(edge: .bottom, spacing: 0) {
+                if isShown {
+                    bar.padding(.vertical, DSSpacing.sm).background(.bar)
+                }
+            }
+        }
+    }
+}
+
+/// Flat, separator-free list on iPhone (the root page); the system sidebar look elsewhere.
+private struct SessionListStyle: ViewModifier {
+    var flat: Bool
+
+    func body(content: Content) -> some View {
+        if flat {
+            content
+                .listStyle(.plain)
+                .listSectionSpacing(0)
+                // One-line rows: the 52 pt system default left date labels floating halfway between groups.
+                .environment(\.defaultMinListRowHeight, 44)
+        } else {
+            content.listStyle(.sidebar)
+        }
+    }
+}
+
+/// Date group labels: small and secondary on the flat list, the system header in the sidebar.
+private struct SessionHeaderStyle: ViewModifier {
+    var flat: Bool
+
+    func body(content: Content) -> some View {
+        if flat {
+            content
+                .font(DSFont.rowTitle)
+                .foregroundStyle(Color.secondaryText)
+                .textCase(nil)
+                .listRowInsets(EdgeInsets(top: 18, leading: 16, bottom: 0, trailing: 16))
+        } else {
+            content
+        }
+    }
+}

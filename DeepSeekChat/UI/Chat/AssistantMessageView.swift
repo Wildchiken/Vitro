@@ -14,6 +14,7 @@ struct AssistantMessageView: View, Equatable {
     @Environment(\.windowSession) private var windowSession
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     @State private var showInfo = false
     @State private var isHovering = false
 
@@ -74,7 +75,10 @@ struct AssistantMessageView: View, Equatable {
                 ReplyAreaView(message: message, layout: layout, streaming: streaming, hasResponse: !responseText.isEmpty)
             }
             if let answer {
-                MarkdownView(answer.markdown, style: .body, isStreaming: streaming, sources: layout.sources) { source in
+                MarkdownView(
+                    answer.markdown, style: .body, isStreaming: streaming, sources: layout.sources,
+                    scrollMessageId: message.id
+                ) { source in
                     windowSession.router.sources = SourcesPayload(title: tr("sources"), sources: [source], focused: source)
                 }
                 .environment(\.messageEditMenuActions, editActions)
@@ -91,12 +95,14 @@ struct AssistantMessageView: View, Equatable {
                 interruptedBanner
             }
             if !streaming {
-                actionBar(
-                    copyText: copyText,
-                    responseText: contextResponseText,
-                    refused: refused,
-                    searchResults: refused ? [] : layout.searchResults
-                )
+                if windowSession.router.messageSelection?.sessionId != sessionId {
+                    actionBar(
+                        copyText: copyText,
+                        responseText: contextResponseText,
+                        refused: refused,
+                        searchResults: refused ? [] : layout.searchResults
+                    )
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -137,26 +143,17 @@ struct AssistantMessageView: View, Equatable {
                 container.chatStore.regenerate(sessionId, messageId: message.id)
             }
         }
+        actions.more = MessageMenuItems.standard(
+            sessionId: sessionId, messageId: message.id, text: copyText,
+            container: container, windowSession: windowSession
+        )
         return actions
     }
 
     private var interruptedBanner: some View {
         let canContinue = isLast && ReplyLogic.canContinue(message)
-        let cardShape = RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous)
-        return HStack(spacing: DSSpacing.sm) {
-            Image(systemName: "exclamationmark.circle.fill")
-                .font(DSFont.rowTitle)
-                .foregroundStyle(Color.orange)
-                .accessibilityHidden(true)
-
-            Text(tr("replyBackgroundInterrupted"))
-                .font(DSFont.meta)
-                .foregroundStyle(Color.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: DSSpacing.xxs)
-
-            Button {
+        return NoticeCard(icon: .warning, text: tr("replyBackgroundInterrupted")) {
+            Button(tr(canContinue ? "continueGenerating" : "regenerate")) {
                 guard windowSession.router.ensureAPIKey() else { return }
                 container.readAloud.stop()
                 if canContinue {
@@ -164,24 +161,10 @@ struct AssistantMessageView: View, Equatable {
                 } else {
                     container.chatStore.regenerate(sessionId, messageId: message.id)
                 }
-            } label: {
-                Text(tr(canContinue ? "continueGenerating" : "regenerate"))
-                    .font(DSFont.meta.weight(.semibold))
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, DSSpacing.md)
-                    .padding(.vertical, 6)
-                    .background(Color.brand, in: Capsule())
-                    .frame(minHeight: 34)
-                    .contentShape(Capsule())
             }
-            .buttonStyle(TactileScaleButtonStyle(scale: 0.96))
             .disabled(busy)
             .accessibilityIdentifier("assistant.continueInterruptedButton")
         }
-        .padding(.horizontal, DSSpacing.md)
-        .padding(.vertical, DSSpacing.sm)
-        .background(Color.subtleFill, in: cardShape)
-        .overlay(cardShape.stroke(Color.hairline, lineWidth: 0.75))
     }
 
     @ViewBuilder
@@ -191,47 +174,27 @@ struct AssistantMessageView: View, Equatable {
         } else {
             let isUpload = message.error?.kind == .upload
             let canRetry = isUpload ? message.error?.retryable == true : notice.action == nil
-            VStack(alignment: .leading, spacing: DSSpacing.md) {
-                HStack(alignment: .firstTextBaseline, spacing: DSSpacing.sm) {
-                    DSIconView(icon: .warning, size: 15)
-                        .foregroundStyle(Color.errorText)
-                    Text(notice.text)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.primaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+            NoticeCard(icon: .error, text: notice.text) {
+                switch notice.action {
+                case .apiKey:
+                    Button(tr("changeApiKey")) { windowSession.router.openSettings(.accountAndAPI) }
+                case .topUp:
+                    Button(tr("topUp")) { openURL(Self.topUpURL) }
+                case nil:
+                    EmptyView()
                 }
-                if notice.action != nil || canRetry {
-                    HStack(spacing: DSSpacing.sm) {
-                        switch notice.action {
-                        case .apiKey:
-                            Button(tr("changeApiKey")) { windowSession.router.openSettings(.accountAndAPI) }
-                        case .topUp:
-                            Link(tr("topUp"), destination: Self.topUpURL)
-                        case nil:
-                            EmptyView()
-                        }
-                        if canRetry {
-                            Button(tr("retry")) {
-                                guard windowSession.router.ensureAPIKey() else { return }
-                                if isUpload {
-                                    container.chatStore.retryUpload(sessionId, messageId: message.id)
-                                } else {
-                                    container.chatStore.regenerate(sessionId, messageId: message.id)
-                                }
-                            }
-                            .disabled(busy)
+                if canRetry {
+                    Button(tr("retry")) {
+                        guard windowSession.router.ensureAPIKey() else { return }
+                        if isUpload {
+                            container.chatStore.retryUpload(sessionId, messageId: message.id)
+                        } else {
+                            container.chatStore.regenerate(sessionId, messageId: message.id)
                         }
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.small)
-                    .tint(Color.brand)
+                    .disabled(busy)
                 }
             }
-            .padding(DSSpacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.errorFill, in: RoundedRectangle(cornerRadius: DSRadius.small, style: .continuous))
         }
     }
 
@@ -278,6 +241,7 @@ struct AssistantMessageView: View, Equatable {
                         .contentShape(Capsule())
                     }
                     .buttonStyle(TactileScaleButtonStyle(scale: 0.97))
+                    .accessibilityIdentifier("assistant.sources.\(message.id)")
                 }
                 if showInlineContinue {
                     Button {

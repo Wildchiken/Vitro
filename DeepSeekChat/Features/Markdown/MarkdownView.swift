@@ -42,6 +42,7 @@ struct MarkdownView: View {
     private let isStreaming: Bool
     private let sources: [Source]
     private let onCitationTap: ((Source) -> Void)?
+    private let scrollMessageId: String?
 
     @Environment(\.openURL) private var parentOpenURL
     @State private var streamEngine = IncrementalMarkdownEngine()
@@ -51,12 +52,14 @@ struct MarkdownView: View {
         style: MarkdownStyle = .body,
         isStreaming: Bool = false,
         sources: [Source] = [],
+        scrollMessageId: String? = nil,
         onCitationTap: ((Source) -> Void)? = nil
     ) {
         self.markdown = markdown
         self.style = style
         self.isStreaming = isStreaming
         self.sources = sources
+        self.scrollMessageId = scrollMessageId
         self.onCitationTap = onCitationTap
     }
 
@@ -68,7 +71,8 @@ struct MarkdownView: View {
             blocks: blocks,
             style: style,
             isStreaming: isStreaming,
-            sources: sources
+            sources: sources,
+            scrollMessageId: scrollMessageId
         )
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == "citation", let index = Int(url.host ?? "") {
@@ -142,6 +146,8 @@ struct BlockListView: View {
     var style: MarkdownStyle
     var isStreaming: Bool
     var sources: [Source]
+    /// Set on a message's own block list, so "Find in Conversation" can scroll to a block of it.
+    var scrollMessageId: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: style.blockSpacing) {
@@ -154,9 +160,35 @@ struct BlockListView: View {
                 )
                 .equatable()
                 .modifier(StreamingBlockRevealModifier(animateOnAppear: isStreaming && index == blocks.count - 1))
+                .modifier(ScrollTargetID(id: scrollMessageId.map { ConversationFind.blockID($0, index) }))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Heights of laid-out messages and blocks by scroll identifier, used to place a found one on screen.
+/// A plain class: recording a height must not redraw anything.
+final class BlockHeights {
+    var values: [String: CGFloat] = [:]
+}
+
+extension EnvironmentValues {
+    @Entry var blockHeights: BlockHeights?
+}
+
+private struct ScrollTargetID: ViewModifier {
+    var id: String?
+    @Environment(\.blockHeights) private var heights
+
+    func body(content: Content) -> some View {
+        if let id {
+            content
+                .id(id)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights?.values[id] = $0 }
+        } else {
+            content
+        }
     }
 }
 

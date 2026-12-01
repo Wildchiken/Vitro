@@ -41,10 +41,11 @@ extension Color {
     // System semantic colors so the app follows iOS light/dark, increased contrast, and tint settings.
     private static func system(_ color: UIColor) -> Color { Color(uiColor: color) }
 
-    /// App tint (`AccentColor` asset).
-    static let brand = Color.accentColor
+    /// Brand blue (`AccentColor` asset), reserved for the main action, "on" states and links. Referenced by name
+    /// because the window tint is the neutral ink color (see `RootView`).
+    static let brand = Color("AccentColor")
     /// Tinted foreground for links and active labels.
-    static let brandText = Color.accentColor
+    static let brandText = Color("AccentColor")
     static let userBubble = system(.secondarySystemBackground)
     static let chatBackground = system(.systemBackground)
     static let elevatedFill = system(.secondarySystemBackground)
@@ -56,7 +57,7 @@ extension Color {
     static let inlineCodeFill = system(.tertiarySystemFill)
     static let codeBlockBackground = system(.secondarySystemBackground)
     static let hairline = system(.separator)
-    static let toggleOnFill = Color.accentColor.opacity(0.12)
+    static let toggleOnFill = Color("AccentColor").opacity(0.12)
     static let errorText = system(.systemRed)
     static let errorFill = system(.systemRed).opacity(0.12)
     static let successText = system(.systemGreen)

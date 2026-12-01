@@ -80,6 +80,8 @@ struct SettingsScreen: View {
                 }
             }
         }
+        // A form of actions and values: here blue is what says "tappable", against the neutral window tint.
+        .tint(Color.brand)
         .task {
             let requested = windowSession.router.settingsPage
             if let mapped = mapCategory(requested) {

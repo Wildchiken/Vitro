@@ -34,6 +34,35 @@ func testAPIConfigAndSettings() throws {
     try check(settings.apiConfig.isInsecureHTTP, "Settings apiConfig should propagate insecure HTTP state")
     settings.apiKey = ""
     try check(!settings.hasAPIKey, "Clearing API key should delete from Keychain")
+
+    // Fetched model list survives a relaunch and stays per profile.
+    settings.availableModels = ["model-a", "model-b"]
+    try check(settings.availableModelsUpdatedAt != nil, "Refresh time should be recorded")
+    let second = settings.addProfile(name: "Gateway", baseURL: "https://gw.invalid/v1")
+    try checkEqual(settings.activeProfileId, second.id)
+    try checkEqual(settings.availableModels, [String]())
+    settings.availableModels = ["gw-model"]
+    settings.selectProfile(AppSettings.defaultProfileId)
+    try checkEqual(settings.availableModels, ["model-a", "model-b"])
+    let relaunched = AppSettings(defaults: defaults, keychain: keychain)
+    try checkEqual(relaunched.availableModels, ["model-a", "model-b"])
+    relaunched.selectProfile(second.id)
+    try checkEqual(relaunched.availableModels, ["gw-model"])
+
+    // Starter prompts are opt-in; model info on long images is on by default. Both persist.
+    try check(!relaunched.showQuickPrompts, "Quick prompts should be hidden by default")
+    try check(relaunched.longImageShowsModelInfo, "Long images should name the model by default")
+    relaunched.showQuickPrompts = true
+    relaunched.longImageShowsModelInfo = false
+    let toggled = AppSettings(defaults: defaults, keychain: keychain)
+    try check(toggled.showQuickPrompts && !toggled.longImageShowsModelInfo, "Display toggles should persist")
+
+    // Quick prompts: built-in set until customised; nil restores it.
+    try checkEqual(relaunched.quickPrompts.count, 4)
+    relaunched.customQuickPrompts = ["Only one"]
+    try checkEqual(AppSettings(defaults: defaults, keychain: keychain).quickPrompts, ["Only one"])
+    relaunched.customQuickPrompts = nil
+    try checkEqual(AppSettings(defaults: defaults, keychain: keychain).quickPrompts.count, 4)
 }
 
 func testSSEDecoder() throws {
@@ -174,6 +203,93 @@ func testReplyLogicAndLayout() throws {
     try check(!layout.steps.isEmpty, "Thinking/search steps must populate layout.steps")
     try checkEqual(layout.sources.count, 1)
     try checkEqual(layout.searchResults.count, 1)
+}
+
+/// What a long image draws for a reply: the answer, not the steps on the way to it.
+func testReplyAnswerMarkdown() throws {
+    let search = ServerToolUseBlock(
+        id: "srvtoolu_s_1_xyz",
+        name: "deepseek_web_search",
+        input: .search(query: "q", queries: ["q"]),
+        kind: .search
+    )
+    var reply = makeAssistant(id: "export", status: .done, stopReason: .endTurn)
+    reply.blocks = [
+        .text(TextPart(text: "Let me look that up.")),
+        .serverToolUse(search),
+        .text(TextPart(text: "  The answer.\n")),
+    ]
+    try checkEqual(ReplyNotice.answerMarkdown(reply, locale: .enUS), "The answer.")
+
+    reply.stopReason = .refusal
+    reply.blocks.append(.text(TextPart(text: "I can't help with that.", isTemplate: true)))
+    try checkEqual(
+        ReplyNotice.answerMarkdown(reply, locale: .enUS), "I can't help with that.",
+        "A refused reply's discarded text must not reach an exported image"
+    )
+
+    reply.stopReason = .endTurn
+    try checkEqual(ReplyNotice.answerMarkdown(reply, locale: .enUS), "The answer.\n\nI can't help with that.")
+
+    reply.blocks = []
+    try checkEqual(ReplyNotice.answerMarkdown(reply, locale: .enUS), "")
+}
+
+func testRelativeTimeFollowsInterfaceLanguage() throws {
+    let now = Date(timeIntervalSince1970: 1_795_000_000)
+    func ago(_ seconds: TimeInterval, _ locale: AppLocale) -> String {
+        L10n.timeAgo(now.addingTimeInterval(-seconds), now: now, locale: locale)
+    }
+    try checkEqual(ago(5, .zhCN), "刚刚")
+    try checkEqual(ago(-30, .zhCN), "刚刚")
+    try checkEqual(ago(5 * 60, .zhCN), "5分钟前")
+    try checkEqual(ago(26 * 3600, .zhCN), "昨天")
+    try checkEqual(ago(5, .enUS), "just now")
+    try checkEqual(ago(5 * 60, .enUS), "5 minutes ago")
+    try checkEqual(ago(26 * 3600, .enUS), "yesterday")
+}
+
+func testConversationFind() throws {
+    let markdown = """
+    Some **Otter** facts with `code` and $a = b$ and $\\frac{1}{2}$.
+
+    ```swift
+    let a = 1
+    let b = 2
+    let pet = "otter"
+    print(pet)
+    ```
+
+    | Name | Note |
+    | --- | --- |
+    | river | otter, otter |
+
+    - one
+    - two otters
+    """
+    let messages: [Message] = [
+        .user(makeUser(id: "u", content: "Tell me about\n\nthe Ötter")),
+        .assistant(makeAssistant(id: "a", text: markdown)),
+    ]
+    let entries = ConversationFind.index(messages, locale: .enUS)
+
+    let hits = ConversationFind.hits(for: "  otter ", in: entries)
+    try checkEqual(hits.map(\.messageId), ["u", "a", "a", "a", "a"], "One hit per matching block, in order")
+    try checkEqual(hits.map(\.block), [nil, 0, 1, 2, 3], "Block numbers follow the drawn Markdown blocks")
+    try checkEqual(hits[0].snippet, "Tell me about the Ötter", "Case, accents and line breaks don't matter")
+    try checkEqual(hits[1].snippet, "Some Otter facts with code and a = b and ….", "Snippets are plain text")
+    try checkEqual(hits[2].position, 2.5 / 4, "A code match is placed by its line")
+    try check(hits[3].snippet.contains("river otter, otter"), "Table cells are searchable")
+    try check(ConversationFind.hits(for: "**", in: entries).isEmpty, "Markdown marks are not searchable")
+    try check(ConversationFind.hits(for: "frac", in: entries).isEmpty, "Formula source is not searchable")
+    try check(ConversationFind.hits(for: " \n ", in: entries).isEmpty, "A blank query finds nothing")
+    try checkEqual(ConversationFind.ranges(of: "otter", in: "Otter, ｏｔｔｅｒ, ötter").count, 3)
+
+    var refused = makeAssistant(id: "r", text: "secret otter", stopReason: .refusal)
+    refused.blocks.append(.text(TextPart(text: "I can't help with that.", isTemplate: true)))
+    let refusedEntries = ConversationFind.index([.assistant(refused)], locale: .enUS)
+    try check(ConversationFind.hits(for: "secret", in: refusedEntries).isEmpty, "Refused text stays hidden")
+    try checkEqual(ConversationFind.hits(for: "can't help", in: refusedEntries).map(\.block), [nil])
 }
 
 @MainActor

@@ -187,3 +187,61 @@ enum MathPlaceholderMetrics {
         return total
     }
 }
+
+/// Column widths for Markdown tables, after the browser's automatic table layout: a table shares the screen and
+/// wraps text inside its columns, and only one whose words cannot fit that way scrolls sideways.
+enum TableColumnSizing {
+    /// - Parameters:
+    ///   - minimum: the narrowest each column should get before the table scrolls instead.
+    ///   - ideal: each column's width with every cell on one line.
+    ///   - available: the width to fill.
+    ///   - shrinksToFit: for a still picture, which cannot scroll: columns give up the same share of their minimum.
+    /// - Returns: widths adding up to `available`, or the minimums when even those do not fit.
+    static func widths(
+        minimum: [Double], ideal: [Double], available: Double, shrinksToFit: Bool = false
+    ) -> [Double] {
+        let floors = zip(minimum, ideal).map { min($0, $1) }
+        let idealTotal = ideal.reduce(0, +)
+        guard available.isFinite, idealTotal > 0 else { return ideal }
+        if idealTotal <= available {
+            return ideal.map { $0 * available / idealTotal }
+        }
+        let floorTotal = floors.reduce(0, +)
+        guard floorTotal < available else {
+            return shrinksToFit ? floors.map { $0 * available / floorTotal } : floors
+        }
+        // Hand the spare room to the columns in proportion to how far each one is squeezed.
+        let share = (available - floorTotal) / (idealTotal - floorTotal)
+        return zip(floors, ideal).map { floor, ideal in floor + (ideal - floor) * share }
+    }
+
+    /// The stretches of a cell's text that a line should not break: words, and single CJK characters.
+    static func unbreakableRuns(in text: String) -> [Range<String.Index>] {
+        var runs: [Range<String.Index>] = []
+        var wordStart: String.Index?
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.index(after: index)
+            let character = text[index]
+            let standsAlone = breaksAnywhere(character)
+            if character.isWhitespace || standsAlone {
+                if let start = wordStart { runs.append(start..<index) }
+                wordStart = nil
+                if standsAlone { runs.append(index..<next) }
+            } else if wordStart == nil {
+                wordStart = index
+            }
+            index = next
+        }
+        if let start = wordStart { runs.append(start..<text.endIndex) }
+        return runs
+    }
+
+    private static func breaksAnywhere(_ character: Character) -> Bool {
+        guard let scalar = character.unicodeScalars.first else { return false }
+        switch scalar.value {
+        case 0x2E80...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF, 0xFF00...0xFFEF, 0x20000...0x3FFFF: return true
+        default: return false
+        }
+    }
+}

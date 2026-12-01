@@ -21,7 +21,7 @@ struct ModelChatSettingsDetailView: View {
                             if viewModel.isModelSelected(choice) {
                                 Image(systemName: "checkmark")
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(Color.brand)
                             }
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
@@ -44,7 +44,7 @@ struct ModelChatSettingsDetailView: View {
                         if viewModel.isCustomModel {
                             Image(systemName: "checkmark")
                                 .fontWeight(.semibold)
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(Color.brand)
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: 2) {
@@ -72,7 +72,36 @@ struct ModelChatSettingsDetailView: View {
                 Text(tr("modelFooter"))
             }
 
+            Section {
+                Button {
+                    Task { await viewModel.refreshModels() }
+                } label: {
+                    HStack {
+                        Text(tr("modelsRefresh"))
+                        Spacer()
+                        if viewModel.refreshingModels {
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(!settings.hasAPIKey || viewModel.refreshingModels)
+                .accessibilityIdentifier("settings.models.refresh")
+            } footer: {
+                if let error = viewModel.modelRefreshError {
+                    Text(error).foregroundStyle(Color.errorText)
+                } else if !settings.hasAPIKey {
+                    Text(tr("modelsRefreshNeedsKey"))
+                } else if let updated = settings.availableModelsUpdatedAt {
+                    Text(tr("modelsRefreshedAt", [
+                        "count": String(settings.availableModels.count),
+                        "time": L10n.timeAgo(updated, locale: L10n.locale),
+                    ]))
+                } else {
+                    Text(tr("modelsRefreshHint"))
+                }
+            }
         }
+        .refreshable { await viewModel.refreshModels() }
         .navigationTitle(tr("settingsDefaultModel"))
         .navigationBarTitleDisplayMode(.inline)
     }

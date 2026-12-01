@@ -171,7 +171,7 @@ private struct RegionPickerList: View {
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.body.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.brand)
                 }
             }
             .contentShape(Rectangle())
