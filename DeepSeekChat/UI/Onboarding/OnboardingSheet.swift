@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// First-launch onboarding: a system form sheet that asks for a DeepSeek API key.
-/// Cancel ("Later") and confirm ("Verify and start") live in the navigation bar, like any system form.
+/// "Later" is the neutral cancel button in the navigation bar; the one filled action, "Verify and start",
+/// is pinned along the bottom edge, where it stays in reach with the keyboard up.
 struct OnboardingSheet: View {
     @Environment(\.appContainer) private var container
     @Environment(\.windowSession) private var windowSession
@@ -90,6 +91,13 @@ private struct OnboardingScreen: View {
                     status
                 }
 
+                // Someone starting out has no key yet, so where to get one comes before the advanced address.
+                Section {
+                    Link(destination: Self.apiKeysURL) {
+                        Label(tr("apiKeyGet"), systemImage: "arrow.up.right.square")
+                    }
+                }
+
                 // Other address: a DeepSeek-compatible gateway or proxy. Collapsed by default; the key is
                 // verified against whatever address is set here.
                 Section {
@@ -105,14 +113,9 @@ private struct OnboardingScreen: View {
                 } footer: {
                     Text(tr("apiBaseURLFooter"))
                 }
-
-                Section {
-                    Link(destination: Self.apiKeysURL) {
-                        Label(tr("apiKeyGet"), systemImage: "arrow.up.right.square")
-                    }
-                }
             }
             .navigationBarTitleDisplayMode(.inline)
+            .bottomActionBar { continueBar }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(tr("onboardingLater")) {
@@ -122,16 +125,6 @@ private struct OnboardingScreen: View {
                     // Neutral, so skipping doesn't look like the main action.
                     .tint(Color.primaryText)
                     .accessibilityIdentifier("onboarding.laterButton")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if vm.verifyingKey {
-                        ProgressView()
-                    } else {
-                        Button(tr("onboardingContinue")) { submit() }
-                            .glassButtonStyle(prominent: true)
-                            .disabled(trimmedDraft.isEmpty)
-                            .accessibilityIdentifier("onboarding.continueButton")
-                    }
                 }
             }
         }
@@ -145,6 +138,35 @@ private struct OnboardingScreen: View {
         .onDisappear {
             container.settings.hasSeenOnboarding = true
         }
+    }
+
+    /// The one filled button of the sheet. It never goes grey: a dimmed button was easy to overlook and gave a
+    /// newcomer no hint what to do. Without a key, tapping it puts the cursor in the key field instead.
+    private var continueBar: some View {
+        Button {
+            if trimmedDraft.isEmpty {
+                keyFieldFocused = true
+            } else {
+                submit()
+            }
+        } label: {
+            Group {
+                if vm.verifyingKey {
+                    ProgressView().tint(.white)
+                } else {
+                    Text(tr("onboardingContinue"))
+                }
+            }
+            .font(DSFont.rowTitle.weight(.semibold))
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .disabled(vm.verifyingKey)
+        .accessibilityIdentifier("onboarding.continueButton")
+        .padding(.horizontal, DSSpacing.lg)
+        .padding(.vertical, DSSpacing.sm)
     }
 
     /// Footer under the key field: verifying, error, or saved.

@@ -177,12 +177,18 @@ final class DeepSeekChatUITests: XCTestCase {
         let welcomeTitle = app.staticTexts["欢迎使用 Vitro"]
         XCTAssertTrue(welcomeTitle.waitForExistence(timeout: 6))
 
-        // System form sheet: Later and Verify sit in the navigation bar; Verify waits for a key.
+        // System form sheet: Later is in the navigation bar, Verify is the filled button along the bottom edge.
         let laterButton = app.navigationBars.buttons["onboarding.laterButton"]
         XCTAssertTrue(laterButton.exists)
-        let continueButton = app.navigationBars.buttons["onboarding.continueButton"]
+        let continueButton = app.buttons["onboarding.continueButton"]
         XCTAssertTrue(continueButton.exists)
-        XCTAssertFalse(continueButton.isEnabled, "Verify stays disabled until a key is entered")
+        XCTAssertTrue(continueButton.isEnabled, "Verify never greys out: without a key it points to the field")
+        // Without a key it does not verify or leave; it puts the cursor in the key field.
+        continueButton.tap()
+        let keyField = app.secureTextFields.firstMatch
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: keyField)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 4), .completed, "Tapping Verify without a key focuses the key field")
+        XCTAssertTrue(welcomeTitle.exists, "The sheet stays")
         laterButton.tap()
 
         let dismissed = XCTNSPredicateExpectation(
@@ -195,6 +201,42 @@ final class DeepSeekChatUITests: XCTestCase {
         XCTAssertTrue(missingKeyPrompt.waitForExistence(timeout: 4))
         XCTAssertTrue(app.buttons["composer.configureKeyButton"].exists)
         XCTAssertFalse(app.buttons["composer.plusMenu"].exists)
+    }
+
+    // MARK: - Long-press menu
+
+    /// Long-pressing a reply selects a word and shows the menu bar; only its first page is visible until ">" is
+    /// tapped. The long image used to sit behind that arrow. It now rides on the first page, and tapping it starts
+    /// picking messages with this one ticked.
+    func testLongPressMenuOffersLongImageOnFirstPage() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone long-press menu test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light"])
+        let paragraph = app.textViews
+            .matching(NSPredicate(format: "value CONTAINS %@", "下面是线程安全的异步缓存示例")).firstMatch
+        XCTAssertTrue(paragraph.waitForExistence(timeout: 8))
+        // On the first line's text: pressed at the element's centre it can land in the empty space after the last line.
+        paragraph.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.2)).press(forDuration: 1.0)
+
+        let longImage = app.menuItems["生成长图…"]
+        XCTAssertTrue(longImage.waitForExistence(timeout: 4), "The long image is on the menu bar's first page")
+        longImage.tap()
+
+        let create = app.buttons["selection.createImage"]
+        XCTAssertTrue(create.waitForExistence(timeout: 4), "Picking messages starts")
+        XCTAssertTrue(create.label.contains("1"), "This reply is the one ticked: \(create.label)")
+        app.buttons["selection.cancel"].tap()
+    }
+
+    /// Your own message keeps Copy and Edit on the menu bar's first page.
+    func testLongPressMenuOnYourMessageKeepsEditOnFirstPage() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Phone long-press menu test")
+        let app = launchApp(extraArgs: ["-previewTheme", "light", "-previewSessionIndex", "1"])
+        let message = app.textViews
+            .matching(NSPredicate(format: "value CONTAINS %@", "帮我检查刚才那段请求的响应状态")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 8))
+        message.press(forDuration: 1.0)
+        XCTAssertTrue(app.menuItems["复制整条消息"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.menuItems["编辑消息"].exists, "Edit stays on the first page")
     }
 
     // MARK: - Paste attachments

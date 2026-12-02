@@ -121,32 +121,38 @@ struct AssistantMessageView: View, Equatable {
     private func assistantEditActions(copyText: String, responseText: String, refused: Bool) -> MessageEditMenuActions {
         guard !streaming else { return MessageEditMenuActions() }
         var actions = MessageEditMenuActions()
+        let text = copyText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The long image goes first: it is what people look for, and the menu bar's first page holds only a few.
+        actions.message.append(MessageMenuItems.longImageItem(
+            sessionId: sessionId, messageId: message.id, windowSession: windowSession
+        ))
         if !copyText.isEmpty {
-            actions.copyAllTitle = tr("copyFullReply")
-            actions.onCopyAll = {
+            actions.message.append(MessageMenuItem(title: tr("copyFullReply"), systemImage: "doc.on.doc") {
                 UIPasteboard.general.string = copyText
                 windowSession.toast.show(tr("copied"), style: .success)
-            }
+            })
+        }
+        if !text.isEmpty {
+            actions.message.append(MessageMenuItems.shareItem(text: text))
+            actions.message.append(MessageMenuItems.quoteItem(
+                text: text, sessionId: sessionId, container: container, windowSession: windowSession
+            ))
         }
         if !responseText.isEmpty {
             let reading = container.readAloud.messageId == message.id
-            actions.readAloudTitle = tr(reading ? "ttsStop" : "ttsPlay")
-            actions.readAloudIcon = reading ? "stop.circle" : "speaker.wave.2"
-            actions.onReadAloud = {
+            actions.reply.append(MessageMenuItem(
+                title: tr(reading ? "ttsStop" : "ttsPlay"),
+                systemImage: reading ? "stop.circle" : "speaker.wave.2"
+            ) {
                 container.readAloud.toggle(messageId: message.id, text: responseText)
-            }
+            })
         }
         if !refused && !busy {
-            actions.regenerateTitle = tr("regenerate")
-            actions.onRegenerate = {
+            actions.reply.append(MessageMenuItem(title: tr("regenerate"), systemImage: "arrow.clockwise") {
                 guard windowSession.router.ensureAPIKey() else { return }
                 container.chatStore.regenerate(sessionId, messageId: message.id)
-            }
+            })
         }
-        actions.more = MessageMenuItems.standard(
-            sessionId: sessionId, messageId: message.id, text: copyText,
-            container: container, windowSession: windowSession
-        )
         return actions
     }
 

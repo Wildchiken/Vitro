@@ -21,7 +21,8 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 - Tables fit the screen and wrap their text. Only a table with too many columns for that scrolls sideways, fading at the cut-off edge.
 - Tapping Send closes the keyboard. A hardware-keyboard Return still keeps it open for the next message.
 - If the API key can't be saved to the Keychain, Vitro says so instead of showing it as saved.
-- On first launch, “Verify and Start” is the prominent button and “Later” is neutral.
+- On first launch, “Verify and Start” is one large filled button along the bottom edge, in reach above the keyboard; it never greys out, and without a key it puts the cursor in the key field. “Later” is neutral, and “Get an API Key” comes right after the key field.
+- The long-press menu leads with Copy for the selected text, then Create Long Image… and Copy Full Reply (Copy Message and Edit on your own messages), so the long image no longer hides behind the “>” arrow. Share, Quote, Read Aloud and Regenerate follow in groups. “Select for Image” became “Create Long Image…”, as in the title menu, and “Quote Reply” became “Quote”.
 
 ### Fixed
 

@@ -261,30 +261,27 @@ private struct WholePointHeight: Layout {
 
 @MainActor
 enum MessageMenuItems {
-    /// Quote, Share and "Select for Image" for one message.
-    static func standard(
-        sessionId: String,
-        messageId: String,
-        text: String,
-        container: AppContainer,
-        windowSession: WindowSessionController
-    ) -> [MessageMenuItem] {
-        var items: [MessageMenuItem] = []
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            items.append(MessageMenuItem(title: tr("quoteReply"), systemImage: "text.quote") {
-                quote(trimmed, sessionId: sessionId, container: container, windowSession: windowSession)
-            })
-            items.append(MessageMenuItem(title: tr("share"), systemImage: "square.and.arrow.up") {
-                presentShareSheet(items: [trimmed])
-            })
-        }
-        items.append(MessageMenuItem(title: tr("selectForImage"), systemImage: "checkmark.circle") {
+    /// Starts picking messages for a long image with this one ticked.
+    static func longImageItem(sessionId: String, messageId: String, windowSession: WindowSessionController) -> MessageMenuItem {
+        MessageMenuItem(title: tr("exportLongImage"), systemImage: "photo.on.rectangle") {
             // Also drops the text selection the menu came from, or its handles stay over the list.
             dismissKeyboard()
             windowSession.router.messageSelection = MessageSelection(sessionId: sessionId, ids: [messageId])
-        })
-        return items
+        }
+    }
+
+    static func shareItem(text: String) -> MessageMenuItem {
+        MessageMenuItem(title: tr("share"), systemImage: "square.and.arrow.up") {
+            presentShareSheet(items: [text])
+        }
+    }
+
+    static func quoteItem(
+        text: String, sessionId: String, container: AppContainer, windowSession: WindowSessionController
+    ) -> MessageMenuItem {
+        MessageMenuItem(title: tr("quoteReply"), systemImage: "text.quote") {
+            quote(text, sessionId: sessionId, container: container, windowSession: windowSession)
+        }
     }
 
     /// Puts the message in the composer as a Markdown block quote, ahead of anything already typed.

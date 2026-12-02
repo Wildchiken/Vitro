@@ -164,20 +164,26 @@ struct UserMessageView: View, Equatable {
 
     private func userEditActions() -> MessageEditMenuActions {
         var actions = MessageEditMenuActions()
-        actions.copyAllTitle = tr("copyFullMessage")
-        actions.onCopyAll = {
+        let text = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        actions.message.append(MessageMenuItem(title: tr("copyFullMessage"), systemImage: "doc.on.doc") {
             UIPasteboard.general.string = message.content
             copyTrigger += 1
             windowSession.toast.show(tr("copied"), style: .success)
-        }
+        })
         if !busy {
-            actions.editTitle = tr("editMessage")
-            actions.onEdit = { startEditing() }
+            actions.message.append(MessageMenuItem(title: tr("editMessage"), systemImage: "pencil") {
+                startEditing()
+            })
         }
-        actions.more = MessageMenuItems.standard(
-            sessionId: sessionId, messageId: message.id, text: message.content,
-            container: container, windowSession: windowSession
-        )
+        actions.message.append(MessageMenuItems.longImageItem(
+            sessionId: sessionId, messageId: message.id, windowSession: windowSession
+        ))
+        if !text.isEmpty {
+            actions.message.append(MessageMenuItems.shareItem(text: text))
+            actions.message.append(MessageMenuItems.quoteItem(
+                text: text, sessionId: sessionId, container: container, windowSession: windowSession
+            ))
+        }
         return actions
     }
 

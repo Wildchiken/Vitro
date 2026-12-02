@@ -219,6 +219,19 @@ extension View {
         }
     }
 
+    /// Pins `bar` (a primary button, say) along the bottom edge of a scrolling page. It rides above the keyboard,
+    /// and on iOS 26 the content fades under it as under a system bar; before that the bar sits on a material.
+    @ViewBuilder
+    func bottomActionBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        if #available(iOS 26, *) {
+            self.safeAreaBar(edge: .bottom) { bar() }
+        } else {
+            self.safeAreaInset(edge: .bottom, spacing: 0) {
+                bar().padding(.vertical, DSSpacing.sm).background(.bar)
+            }
+        }
+    }
+
     /// Glass button style for compact floating controls.
     @ViewBuilder
     func glassButtonStyle(prominent: Bool = false) -> some View {

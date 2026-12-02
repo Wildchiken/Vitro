@@ -1,25 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// Context-aware message-level actions surfaced alongside native system text selection actions
-/// (Copy / Look Up / Translate / Writing Tools) inside `UITextView.editMenuForTextIn`.
+/// Message-level actions listed beside the system's text selection actions (Copy / Look Up / Translate /
+/// Writing Tools) inside `UITextView.editMenuForTextIn`.
 @MainActor
 struct MessageEditMenuActions {
-    var copyAllTitle: String?
-    var onCopyAll: (@MainActor () -> Void)?
-    var readAloudTitle: String?
-    var readAloudIcon: String?
-    var onReadAloud: (@MainActor () -> Void)?
-    var regenerateTitle: String?
-    var onRegenerate: (@MainActor () -> Void)?
-    var editTitle: String?
-    var onEdit: (@MainActor () -> Void)?
-    /// Further message-level items (quote, share, select for image), listed after the built-in ones.
-    var more: [MessageMenuItem] = []
+    /// What can be done with the whole message, in menu order. The menu bar shows only the first few until ">"
+    /// is tapped, so what people reach for goes first.
+    var message: [MessageMenuItem] = []
+    /// What can be done with the reply itself (read aloud, regenerate): its own group, after the rest.
+    var reply: [MessageMenuItem] = []
 
-    var isEmpty: Bool {
-        onCopyAll == nil && onReadAloud == nil && onRegenerate == nil && onEdit == nil && more.isEmpty
-    }
+    var isEmpty: Bool { message.isEmpty && reply.isEmpty }
 }
 
 struct MessageMenuItem {
@@ -173,38 +165,25 @@ struct SelectableAttributedText: UIViewRepresentable {
             editMenuForTextIn range: NSRange,
             suggestedActions: [UIMenuElement]
         ) -> UIMenu? {
-            var extras: [UIMenuElement] = []
-            if let title = editActions.copyAllTitle, let action = editActions.onCopyAll {
-                extras.append(UIAction(title: title, image: UIImage(systemName: "doc.on.doc")) { _ in
-                    Task { @MainActor in action() }
-                })
+            func menuAction(_ item: MessageMenuItem) -> UIAction {
+                let run = item.action
+                return UIAction(title: item.title, image: UIImage(systemName: item.systemImage)) { _ in
+                    Task { @MainActor in run() }
+                }
             }
-            if let title = editActions.readAloudTitle, let action = editActions.onReadAloud {
-                let icon = editActions.readAloudIcon ?? "speaker.wave.2"
-                extras.append(UIAction(title: title, image: UIImage(systemName: icon)) { _ in
-                    Task { @MainActor in action() }
-                })
-            }
-            if let title = editActions.editTitle, let action = editActions.onEdit {
-                extras.append(UIAction(title: title, image: UIImage(systemName: "pencil")) { _ in
-                    Task { @MainActor in action() }
-                })
-            }
-            if let title = editActions.regenerateTitle, let action = editActions.onRegenerate {
-                extras.append(UIAction(title: title, image: UIImage(systemName: "arrow.clockwise")) { _ in
-                    Task { @MainActor in action() }
-                })
-            }
-            for item in editActions.more {
-                let action = item.action
-                extras.append(UIAction(title: item.title, image: UIImage(systemName: item.systemImage)) { _ in
-                    Task { @MainActor in action() }
-                })
-            }
-            guard !extras.isEmpty else { return nil }
-            let messageGroup = UIMenu(title: "", options: .displayInline, children: extras)
-            // Message actions first, so Edit / Copy full message are on the first page of the edit menu.
-            return UIMenu(children: [messageGroup] + suggestedActions)
+            let message = editActions.message.map(menuAction)
+            let reply = editActions.reply.map(menuAction)
+            guard !message.isEmpty || !reply.isEmpty else { return nil }
+
+            // On the bar, only what fits its first page shows until ">" is tapped: Copy for the selection leads
+            // (it is why one selects text), then the message's own actions, then Look Up, Translate and the rest.
+            let selectionEdit = suggestedActions.first { ($0 as? UIMenu)?.identifier == .standardEdit }
+            let others = suggestedActions.filter { $0 !== selectionEdit }
+            var groups: [UIMenuElement] = []
+            if let selectionEdit { groups.append(selectionEdit) }
+            if !message.isEmpty { groups.append(UIMenu(title: "", options: .displayInline, children: message)) }
+            if !reply.isEmpty { groups.append(UIMenu(title: "", options: .displayInline, children: reply)) }
+            return UIMenu(children: groups + others)
         }
     }
 }
