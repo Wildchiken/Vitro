@@ -1,8 +1,10 @@
-<p align="center"><img src="docs/assets/hero_zh.png" alt="Vitro 在 iPhone 和 iPad 上的界面" width="100%"></p>
+<p align="center"><img src="docs/assets/hero_zh.png" alt="Vitro 在 iPhone 上的界面：含公式、代码和表格的对话，以及长图预览" width="100%"></p>
 
 # Vitro
 
-DeepSeek API 的原生 iPhone / iPad 客户端。SwiftUI 编写，不依赖任何 Swift 第三方包。
+原生 iPhone / iPad AI 对话应用，面向 DeepSeek API 及兼容服务。SwiftUI 编写，不依赖任何 Swift 第三方包。
+
+需要 iOS / iPadOS 18 或更高版本。目前没有 App Store 版本，需要用 Xcode 从源码构建，见[运行](#运行)。
 
 [English](README.md) · 简体中文
 
@@ -12,12 +14,14 @@ DeepSeek API 的原生 iPhone / iPad 客户端。SwiftUI 编写，不依赖任�
 
 - **对话**：深度思考、联网搜索、图片与文档、语音输入和朗读
 - **分支**：编辑提问、重新生成、切换版本，每个对话独立设置模型
-- **阅读**：Markdown、代码高亮、离线公式与 Mermaid 图表
+- **阅读**：Markdown、代码高亮、离线公式与 Mermaid 图表，可在对话内查找文字
+- **分享**：挑选消息生成一张长图（先预览），也可引用或分享单条消息
+- **服务**：多个 API 配置，可自定义兼容网关的地址，一键刷新模型列表
 - **iPad**：多窗口、自适应侧栏、键盘快捷键
 - **系统**：分享扩展、小组件、控制中心、快捷指令、Spotlight
 - **数据**：对话保存在本机，API Key 存入钥匙串，支持导入和导出
 
-<p align="center"><img src="docs/assets/gallery_zh.png" alt="对话列表搜索、深色回答与 iPad 分栏" width="100%"></p>
+<p align="center"><img src="docs/assets/gallery_zh.png" alt="挑选消息生成长图、深色模式下的公式与代码、设置 API Key、深度思考的推理过程，以及 iPad 上并排的对话列表和聊天" width="100%"></p>
 
 ## 运行
 

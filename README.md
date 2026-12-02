@@ -1,8 +1,10 @@
-<p align="center"><img src="docs/assets/hero.png" alt="Vitro on iPhone and iPad" width="100%"></p>
+<p align="center"><img src="docs/assets/hero.png" alt="Vitro on iPhone: a chat with math, code and a table, and the long image preview" width="100%"></p>
 
 # Vitro
 
-Native iPhone and iPad client for the DeepSeek API. Built with SwiftUI and zero third-party Swift packages.
+A native AI chat app for iPhone and iPad that works with the DeepSeek API and compatible services. Built with SwiftUI and zero third-party Swift packages.
+
+Requires iOS / iPadOS 18 or later. There is no App Store build: build it from source with Xcode, see [Getting Started](#getting-started).
 
 English · [简体中文](README_ZH.md)
 
@@ -12,12 +14,14 @@ English · [简体中文](README_ZH.md)
 
 - **Chat**: DeepThink reasoning, web search, images and documents, voice input and read-aloud
 - **Branches**: Edit prompts, regenerate, switch versions, and configure models per chat
-- **Reading**: Markdown, syntax highlighting, offline math formulas, and Mermaid diagrams
+- **Reading**: Markdown, syntax highlighting, offline math formulas, and Mermaid diagrams, plus find-in-conversation
+- **Share**: Pick messages and turn them into one long image with a preview, or quote and share a single message
+- **Services**: Multiple API profiles, a custom address for compatible gateways, and a one-tap model list refresh
 - **iPad**: Multi-window, adaptive sidebar, and keyboard shortcuts
 - **System**: Share Extension, Widgets, Control Center, Shortcuts, and Spotlight
 - **Data**: Local on-device storage, Keychain API key storage, and archive import/export
 
-<p align="center"><img src="docs/assets/gallery.png" alt="Conversation list search, dark reply, and iPad split view" width="100%"></p>
+<p align="center"><img src="docs/assets/gallery.png" alt="Picking messages for a long image, dark mode with math and code, setting up an API key, DeepThink reasoning, and the chat list beside a conversation on iPad" width="100%"></p>
 
 ## Getting Started
 

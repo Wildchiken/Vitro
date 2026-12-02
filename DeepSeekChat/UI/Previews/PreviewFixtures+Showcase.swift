@@ -103,7 +103,7 @@ extension PreviewFixtures {
             id: u2Id,
             content: isEnglish
                 ? "What if it rains on Sunday morning? Any cozy indoor stops?"
-                : "如果周日上午刚好下雨，附近有哪些安静室内去处可以喝咖啡逛书店？",
+                : "周日要是下雨，附近有什么适合喝咖啡、逛书店的室内去处？",
             files: [],
             createdAt: now.addingTimeInterval(-60),
             parentId: mainId,
@@ -168,7 +168,7 @@ extension PreviewFixtures {
             id: uId,
             content: isEnglish
                 ? "Why does double-slit light form bright and dark bands?"
-                : "为什么光通过双缝会出现明暗干涉条纹？",
+                : "双缝实验为什么会出现明暗条纹？",
             files: [],
             createdAt: now.addingTimeInterval(-90),
             parentId: nil,
@@ -182,8 +182,8 @@ extension PreviewFixtures {
             When screen distance $L \\gg d$, bright bands are spaced by $\\Delta y = \\frac{\\lambda L}{d}$.
 
             ```python
-            def fringe_mm(lam_nm, L=1.5, d=0.25e-3):
-                return (lam_nm * 1e-9 * L / d) * 1e3
+            def fringe_mm(lam_nm, d=0.25e-3):
+                return lam_nm * 1e-6 * 1.5 / d
 
             print(round(fringe_mm(532), 2))
             ```
@@ -199,8 +199,8 @@ extension PreviewFixtures {
             当屏幕距离 $L \\gg d$ 时，相邻亮纹间距约为 $\\Delta y = \\frac{\\lambda L}{d}$。
 
             ```python
-            def fringe_mm(lam_nm, L=1.5, d=0.25e-3):
-                return (lam_nm * 1e-9 * L / d) * 1e3
+            def fringe_mm(lam_nm, d=0.25e-3):
+                return lam_nm * 1e-6 * 1.5 / d
 
             print(round(fringe_mm(532), 2))
             ```
@@ -222,7 +222,7 @@ extension PreviewFixtures {
             blocks: [
                 .thinking(ThinkingPart(
                     thinking: isEnglish
-                        ? "Connect path difference to constructive interference, derive small-angle spacing, and illustrate with a minimal intensity function."
+                        ? "Connect path difference to constructive interference, derive the small-angle spacing, and check it with a short Python example."
                         : "从双缝光程差推导相长干涉条件，在小角近似下写出条纹间距，并用简短 Python 计算绿光示例。",
                     startedAt: now.addingTimeInterval(-38),
                     endedAt: now.addingTimeInterval(-34)
@@ -363,17 +363,45 @@ extension PreviewFixtures {
             parentId: nil,
             selectedChildId: aId
         )
+        let replyMarkdown = isEnglish
+            ? """
+            Air molecules scatter short blue wavelengths far more strongly than red (Rayleigh scattering), so blue light reaches your eyes from every part of the sky.
+
+            At sunset the light crosses much more atmosphere:
+
+            - **Midday**: a short path leaves plenty of blue scattered across the sky.
+            - **Sunset**: a long path scatters most of the blue away and leaves warm oranges and reds.
+
+            Why not violet? The Sun gives off less of it, and our eyes respond to it more weakly.
+            """
+            : """
+            空气分子对波长更短的蓝光散射能力远强于红光（瑞利散射），所以蓝光会从天空的各个方向进入你的眼睛。
+
+            到了傍晚，阳光要斜穿更厚的大气层：
+
+            - **正午**：路程短，天空里散射的蓝光很充足。
+            - **日落**：路程长，蓝光大多被散射掉，剩下的红橙色直达眼前。
+
+            那为什么不是紫色？太阳发出的紫光较少，人眼对紫光也更不敏感。
+            """
         let reply = AssistantMessage(
             id: aId,
             createdAt: now,
             model: "deepseek-flash",
-            thinking: false,
+            thinking: true,
             search: false,
             prefix: true,
             status: .done,
-            blocks: [.text(TextPart(text: isEnglish
-                ? "Air molecules scatter shorter blue wavelengths far more strongly than red (Rayleigh scattering). At sunset, sunlight travels through much more atmosphere, leaving mostly warm oranges and reds."
-                : "空气分子对波长更短的蓝光散射能力远强于红光（瑞利散射）；到了傍晚，阳光斜穿更厚的大气层，蓝光早已被散射掉，直达眼前的便以红橙色为主。"))],
+            blocks: [
+                .thinking(ThinkingPart(
+                    thinking: isEnglish
+                        ? "Compare how strongly air scatters blue and red light, then compare the short midday path with the long sunset path."
+                        : "先比较空气对蓝光和红光的散射强弱，再比较正午与日落时阳光穿过大气的路程。",
+                    startedAt: now.addingTimeInterval(-8),
+                    endedAt: now.addingTimeInterval(-5)
+                )),
+                .text(TextPart(text: replyMarkdown))
+            ],
             stopReason: .endTurn,
             parentId: uId,
             selectedChildId: nil
@@ -384,7 +412,10 @@ extension PreviewFixtures {
             createdAt: now.addingTimeInterval(-120),
             updatedAt: now,
             messages: [.user(user), .assistant(reply)],
-            rootMessageId: uId
+            rootMessageId: uId,
+            model: "deepseek-flash",
+            thinking: true,
+            search: false
         )
     }
 
@@ -401,6 +432,41 @@ extension PreviewFixtures {
             parentId: nil,
             selectedChildId: aId
         )
+        let replyMarkdown = isEnglish
+            ? """
+            Start with 15 g of medium-fine coffee and 250 ml of water (1:16.5) at 92°C:
+
+            | Step | Water | Time |
+            | :--- | ---: | ---: |
+            | Bloom | 35 ml | 0:30 |
+            | First pour | 120 ml | 1:15 |
+            | Second pour | 95 ml | 2:15 |
+
+            **Tips**
+            - Rinse the paper filter first so the cup does not taste of paper.
+            - If it tastes sour, grind finer; if it tastes bitter, grind coarser.
+            - Pour in slow circles and keep the water level steady.
+            - Let the coffee bed drain fully before you stop the timer.
+
+            Total brew time: about 2:15.
+            """
+            : """
+            可以从 15 克中细研磨咖啡粉配 250 毫升水（1:16.5）起步，浅中烘用 92°C 水温：
+
+            | 步骤 | 注水量 | 时间 |
+            | :--- | ---: | ---: |
+            | 闷蒸 | 35 毫升 | 0:30 |
+            | 第一段 | 120 毫升 | 1:15 |
+            | 第二段 | 95 毫升 | 2:15 |
+
+            **小贴士**
+            - 先用热水冲淋滤纸，去掉纸味，顺便预热滤杯和下壶。
+            - 偏酸就磨细一点，偏苦就磨粗一点，每次只调整一档。
+            - 注水时沿中心缓慢画圈，水位尽量保持平稳。
+            - 等咖啡粉床完全滴干，再停下计时，方便对比每次的冲泡时间。
+
+            总冲泡时间约 2 分 15 秒。
+            """
         let reply = AssistantMessage(
             id: aId,
             createdAt: now,
@@ -409,9 +475,7 @@ extension PreviewFixtures {
             search: false,
             prefix: true,
             status: .done,
-            blocks: [.text(TextPart(text: isEnglish
-                ? "Start with 15 g medium-fine coffee to 250 ml water (1:16.5) at 92°C: bloom with 35 ml for 30 s, then finish pouring in two steady circles by 2:15."
-                : "可以从 15 克中细研磨咖啡粉配 250 毫升水（1:16.5）起步，浅中烘用 92°C 水温，35 毫升闷蒸 30 秒，再分两段注水，总时长控制在 2 分 15 秒左右。"))],
+            blocks: [.text(TextPart(text: replyMarkdown))],
             stopReason: .endTurn,
             parentId: uId,
             selectedChildId: nil
