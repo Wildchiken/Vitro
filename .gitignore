@@ -1,7 +1,30 @@
+# Build output and Xcode per-user state
 build/
 DerivedData/
 *.xcuserstate
 xcuserdata/
+*.xcresult
 .DS_Store
+
+# Local signing overrides (copy Config/Local.xcconfig.example)
 Config/Local.xcconfig
 
+# Installable builds and archives
+*.ipa
+*.xcarchive
+*.dSYM
+*.dSYM.zip
+
+# Signing material and credentials: never commit these
+*.p12
+*.p8
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+!.env.example
+
+# Local tool settings
+.claude/

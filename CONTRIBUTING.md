@@ -28,7 +28,7 @@ Scripts share `build/ModuleCache` and should be executed sequentially:
 # Fast full Swift type-check across the main target
 ./scripts/typecheck.sh
 
-# Headless macOS pure-Swift unit test suite (36 suites)
+# Headless macOS pure-Swift unit test suites
 ./scripts/test.sh
 
 # Full unsigned iOS Simulator build (app + Share Extension + Widgets Extension)
@@ -85,7 +85,7 @@ DeepSeekChat/
     WebRender/                Bundled offline `KaTeX` 0.16.22, KaTeX Fonts & `Mermaid` 11.10.1 assets
 DeepSeekShareExtension/       iOS Share Sheet extension with App Group file & text handoff
 DeepSeekWidgetsExtension/     Home/Lock Screen widgets & iOS 18 Control Center controls
-Tests/                        Headless 36-suite pure-Swift test runner
+Tests/                        Headless pure-Swift unit test runner
 DeepSeekChatUITests/          iPhone & iPad XCUITest regression suite
 ```
 
