@@ -1,42 +1,61 @@
-<p align="center"><img src="docs/assets/hero_zh.png" alt="Vitro 在 iPhone 上的界面：含公式、代码和表格的对话，以及长图预览" width="100%"></p>
+<p align="center"><img src="docs/assets/hero_zh.png" alt="Vitro：iPhone 和 iPad 上的原生 AI 对话应用" width="100%"></p>
 
-# Vitro
+<p align="center">
+  <img src="https://img.shields.io/badge/iOS%20%7C%20iPadOS-18%2B-black?logo=apple" alt="iOS / iPadOS 18 及以上">
+  <img src="https://img.shields.io/badge/UI-SwiftUI-0A84FF" alt="SwiftUI">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT 许可"></a>
+</p>
 
-原生 iPhone / iPad AI 对话应用，面向 DeepSeek API 及兼容服务。SwiftUI 编写，不依赖任何 Swift 第三方包。
+<p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="#构建">构建</a> · <a href="#隐私">隐私</a></p>
 
-需要 iOS / iPadOS 18 或更高版本。目前没有 App Store 版本，需要用 Xcode 从源码构建，见[运行](#运行)。
-
-[English](README.md) · 简体中文
-
-> 非官方项目，与 DeepSeek 无隶属、授权或背书关系；文中 “DeepSeek” 仅用于说明 API 兼容性。需要自备 API Key。
+<p align="center"><sub>非官方项目，与 DeepSeek 无隶属、授权或背书关系；名称仅用于说明 API 兼容性。</sub></p>
 
 ## 功能
 
-- **对话**：深度思考、联网搜索、图片与文档、语音输入和朗读
-- **分支**：编辑提问、重新生成、切换版本，每个对话独立设置模型
-- **阅读**：Markdown、代码高亮、离线公式与 Mermaid 图表，可在对话内查找文字
-- **分享**：挑选消息生成一张长图（先预览），也可引用或分享单条消息
-- **服务**：多个 API 配置，可自定义兼容网关的地址，一键刷新模型列表
-- **iPad**：多窗口、自适应侧栏、键盘快捷键
-- **系统**：分享扩展、小组件、控制中心、快捷指令、Spotlight
-- **数据**：对话保存在本机，API Key 存入钥匙串，支持导入和导出
+- **对话**：深度思考、联网搜索、图片与文档、语音输入、朗读
+- **阅读**：Markdown、代码高亮、离线公式、Mermaid、对话内查找
+- **整理**：分支版本、每个对话单独选模型、搜索、置顶
+- **分享**：挑几条消息，生成一张长图
+- **原生**：iPad 多窗口、小组件、控制中心、快捷指令、Spotlight、分享扩展
+- **自主**：自备 Key 和服务地址、多套 API 配置、记录存本机、ZIP 导出
 
-<p align="center"><img src="docs/assets/gallery_zh.png" alt="挑选消息生成长图、深色模式下的公式与代码、设置 API Key、深度思考的推理过程，以及 iPad 上并排的对话列表和聊天" width="100%"></p>
+## 截图
 
-## 运行
+<p align="center">
+  <img src="docs/assets/shot-reasoning-zh.png" width="24%" alt="先看推理，再看答案">
+  <img src="docs/assets/shot-share-zh.png" width="24%" alt="挑选消息生成长图">
+  <img src="docs/assets/shot-dark-zh.png" width="24%" alt="深色模式下的公式与代码">
+  <img src="docs/assets/shot-setup-zh.png" width="24%" alt="设置 API Key">
+</p>
+<p align="center"><img src="docs/assets/shot-ipad-zh.png" width="97%" alt="iPad：对话列表与聊天并排"></p>
 
-需要 Xcode 27（在 27.2 上测试）和 iOS / iPadOS 18 以上的设备或模拟器。
+## 构建
 
-1. 克隆仓库，打开 `DeepSeekChat.xcodeproj`
-2. 选择 `DeepSeekChat` 并运行
-3. 填入 [DeepSeek API Key](https://platform.deepseek.com/api_keys)
+SwiftUI 编写，不依赖第三方 Swift 包。需要 Xcode 27（在 27.2 上测试）和 iOS / iPadOS 18 以上。没有 App Store 版本。
 
-真机运行先执行 `cp Config/Local.xcconfig.example Config/Local.xcconfig`，再填写自己的 Bundle ID、App Group 和 Team ID。
+```bash
+git clone https://github.com/Wildchiken/Vitro.git
+open Vitro/DeepSeekChat.xcodeproj
+```
+
+运行 `DeepSeekChat` scheme，填入你的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。真机运行前先把 `Config/Local.xcconfig.example` 复制为 `Config/Local.xcconfig`，填上自己的 Bundle ID、App Group 和 Team ID。
 
 ## 隐私
 
-没有自建服务器，开发者不收集任何数据，也不做统计分析。API Key 只保存在本机钥匙串，仅发送到你配置的 API 地址。对话、附件、录音，以及你在设置中填写的地区或城市（未设置时不发送；设置后会随对话上下文发送，不限于联网搜索），只会发送到你配置的 API 地址。来源网站的图标直接从来源站点同一主机加载，不跟随跨域名重定向。回答中的远程图片不会自动加载，仅在你点击后通过 HTTPS 从其网址加载。回答内容由 AI 生成，应用内已有标注，请自行甄别后再使用。
+- 没有自建服务器，不做统计分析，开发者拿不到任何数据。
+- Key 只存本机钥匙串；对话、附件、录音只发到你设置的 API 地址。
+- 回答里的远程图片，点了才加载。
 
-## 参与和许可
+<details>
+<summary>更多细节</summary>
 
-开发说明见 [CONTRIBUTING](CONTRIBUTING.md)，版本记录见 [CHANGELOG](CHANGELOG.md)，安全问题请按 [SECURITY](SECURITY.md) 私下报告。代码采用 [MIT](LICENSE) 许可，部分移植自 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo)，其余见[第三方声明](THIRD_PARTY_NOTICES.md)。
+- 在设置里填了地区或城市，会随对话一起发到该地址（关掉联网搜索也一样）；没填就不发。
+- 来源网站的图标直接从来源站点同一主机加载，不跟随跨域名重定向。
+- 远程图片通过 HTTPS 加载。
+- 回答由 AI 生成，应用内有标注，请自行甄别后再使用。
+
+</details>
+
+---
+
+<p align="center"><sub><a href="CONTRIBUTING.md">参与开发</a> · <a href="CHANGELOG.md">版本记录</a> · <a href="SECURITY.md">安全问题</a> · <a href="LICENSE">MIT 许可</a>，部分移植自 <a href="https://github.com/deepseek-ai/chat-demo">deepseek-ai/chat-demo</a>（<a href="THIRD_PARTY_NOTICES.md">第三方声明</a>）</sub></p>

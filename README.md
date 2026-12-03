@@ -1,42 +1,61 @@
-<p align="center"><img src="docs/assets/hero.png" alt="Vitro on iPhone: a chat with math, code and a table, and the long image preview" width="100%"></p>
+<p align="center"><img src="docs/assets/hero.png" alt="Vitro, a native AI chat app for iPhone and iPad" width="100%"></p>
 
-# Vitro
+<p align="center">
+  <img src="https://img.shields.io/badge/iOS%20%7C%20iPadOS-18%2B-black?logo=apple" alt="iOS and iPadOS 18 or later">
+  <img src="https://img.shields.io/badge/UI-SwiftUI-0A84FF" alt="SwiftUI">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT license"></a>
+</p>
 
-A native AI chat app for iPhone and iPad that works with the DeepSeek API and compatible services. Built with SwiftUI and zero third-party Swift packages.
+<p align="center"><b>English</b> · <a href="README_ZH.md">简体中文</a> · <a href="#build">Build</a> · <a href="#privacy">Privacy</a></p>
 
-Requires iOS / iPadOS 18 or later. There is no App Store build: build it from source with Xcode, see [Getting Started](#getting-started).
-
-English · [简体中文](README_ZH.md)
-
-> Unofficial client. Not affiliated with, endorsed by, or sponsored by DeepSeek; "DeepSeek" is used here only to describe API compatibility. Bring your own API key.
+<p align="center"><sub>Unofficial, not affiliated with or endorsed by DeepSeek. The name only describes API compatibility.</sub></p>
 
 ## Features
 
-- **Chat**: DeepThink reasoning, web search, images and documents, voice input and read-aloud
-- **Branches**: Edit prompts, regenerate, switch versions, and configure models per chat
-- **Reading**: Markdown, syntax highlighting, offline math formulas, and Mermaid diagrams, plus find-in-conversation
-- **Share**: Pick messages and turn them into one long image with a preview, or quote and share a single message
-- **Services**: Multiple API profiles, a custom address for compatible gateways, and a one-tap model list refresh
-- **iPad**: Multi-window, adaptive sidebar, and keyboard shortcuts
-- **System**: Share Extension, Widgets, Control Center, Shortcuts, and Spotlight
-- **Data**: Local on-device storage, Keychain API key storage, and archive import/export
+- **Chat**: DeepThink reasoning, web search, images and documents, voice, read-aloud
+- **Reading**: Markdown, code highlighting, offline math, Mermaid, find in conversation
+- **Organize**: branches, a model per chat, search, pinning
+- **Share**: pick messages, get one long image
+- **Native**: iPad multi-window, widgets, Control Center, Shortcuts, Spotlight, share extension
+- **Yours**: your own key and address, several API profiles, history on the device, ZIP export
 
-<p align="center"><img src="docs/assets/gallery.png" alt="Picking messages for a long image, dark mode with math and code, setting up an API key, DeepThink reasoning, and the chat list beside a conversation on iPad" width="100%"></p>
+## Screenshots
 
-## Getting Started
+<p align="center">
+  <img src="docs/assets/shot-reasoning.png" width="24%" alt="Reasoning, then the answer">
+  <img src="docs/assets/shot-share.png" width="24%" alt="Picking messages for a long image">
+  <img src="docs/assets/shot-dark.png" width="24%" alt="Dark mode with math and code">
+  <img src="docs/assets/shot-setup.png" width="24%" alt="Setting up your API key">
+</p>
+<p align="center"><img src="docs/assets/shot-ipad.png" width="97%" alt="iPad: the chat list beside a conversation"></p>
 
-Requires Xcode 27 (tested on 27.2) and an iOS / iPadOS 18+ device or Simulator.
+## Build
 
-1. Clone the repository and open `DeepSeekChat.xcodeproj`
-2. Select the `DeepSeekChat` scheme and run
-3. Enter your [DeepSeek API Key](https://platform.deepseek.com/api_keys)
+SwiftUI, no third-party Swift packages. Needs Xcode 27 (tested on 27.2) and iOS / iPadOS 18 or later. There is no App Store build.
 
-To run on a physical device, run `cp Config/Local.xcconfig.example Config/Local.xcconfig` and fill in your own Bundle ID, App Group, and Team ID.
+```bash
+git clone https://github.com/Wildchiken/Vitro.git
+open Vitro/DeepSeekChat.xcodeproj
+```
+
+Run the `DeepSeekChat` scheme, then paste your [DeepSeek API key](https://platform.deepseek.com/api_keys). For a real device, first copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and set your Bundle ID, App Group and Team ID.
 
 ## Privacy
 
-No backend server and no developer-side data collection or analytics. Your API key is stored only in the on-device Keychain and sent only to your configured API endpoint. Conversations, attachments, audio, and—if you set a location in Settings—your selected region or city are sent only to your configured API endpoint (location is included in chat context even when web search is off, and omitted when unset). Source favicons load directly from each source website's own host without following cross-host redirects. Remote images in replies are not loaded automatically and are fetched over HTTPS from their URL only after you tap to load them. Replies are AI-generated and labeled as such in the app; please review them before relying on them.
+- No backend and no analytics. The developer collects nothing.
+- Your key stays in the Keychain. Chats, attachments and audio go only to the API address you set.
+- Remote images in replies load only when you tap them.
 
-## Contributing & License
+<details>
+<summary>More detail</summary>
 
-See [CONTRIBUTING](CONTRIBUTING.md) for development details, [CHANGELOG](CHANGELOG.md) for release notes, and [SECURITY](SECURITY.md) to report a vulnerability. Licensed under [MIT](LICENSE), partially ported from [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo); see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md) for bundled assets.
+- A region or city set in Settings is sent with your chats to that address, even with web search off. Unset, nothing is sent.
+- Source favicons load straight from each source's own host, without following cross-host redirects.
+- Remote images are fetched over HTTPS.
+- Replies are AI-generated and labeled so in the app. Check them before relying on them.
+
+</details>
+
+---
+
+<p align="center"><sub><a href="CONTRIBUTING.md">Contributing</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="SECURITY.md">Security</a> · <a href="LICENSE">MIT</a>, with parts ported from <a href="https://github.com/deepseek-ai/chat-demo">deepseek-ai/chat-demo</a> (<a href="THIRD_PARTY_NOTICES.md">notices</a>)</sub></p>
