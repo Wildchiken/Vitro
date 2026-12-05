@@ -6,7 +6,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT 许可"></a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="#构建">构建</a> · <a href="#隐私">隐私</a></p>
+<p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="#安装">安装</a> · <a href="#构建">构建</a> · <a href="#隐私">隐私</a></p>
 
 <p align="center"><sub>非官方项目，与 DeepSeek 无隶属、授权或背书关系；名称仅用于说明 API 兼容性。</sub></p>
 
@@ -29,9 +29,13 @@
 </p>
 <p align="center"><img src="docs/assets/shot-ipad-zh.png" width="97%" alt="iPad：对话列表与聊天并排"></p>
 
+## 安装
+
+没有 App Store 版本。从 [Releases](https://github.com/Wildchiken/Vitro/releases/latest) 下载 `.ipa`，用 Sideloadly、AltStore 之类的侧载工具安装，工具会用你自己的 Apple ID 签名；免费账号每 7 天要续签一次。需要 iOS / iPadOS 18 以上。
+
 ## 构建
 
-SwiftUI 编写，不依赖第三方 Swift 包。需要 Xcode 27（在 27.2 上测试）和 iOS / iPadOS 18 以上。没有 App Store 版本。
+SwiftUI 编写，不依赖第三方 Swift 包。需要 Xcode 27（在 27.2 上测试）。
 
 ```bash
 git clone https://github.com/Wildchiken/Vitro.git

@@ -6,7 +6,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT license"></a>
 </p>
 
-<p align="center"><b>English</b> · <a href="README_ZH.md">简体中文</a> · <a href="#build">Build</a> · <a href="#privacy">Privacy</a></p>
+<p align="center"><b>English</b> · <a href="README_ZH.md">简体中文</a> · <a href="#install">Install</a> · <a href="#build">Build</a> · <a href="#privacy">Privacy</a></p>
 
 <p align="center"><sub>Unofficial, not affiliated with or endorsed by DeepSeek. The name only describes API compatibility.</sub></p>
 
@@ -29,9 +29,13 @@
 </p>
 <p align="center"><img src="docs/assets/shot-ipad.png" width="97%" alt="iPad: the chat list beside a conversation"></p>
 
+## Install
+
+There is no App Store build. Download the `.ipa` from [Releases](https://github.com/Wildchiken/Vitro/releases/latest) and sideload it (Sideloadly, AltStore or similar), which signs it with your own Apple ID. With a free Apple ID it has to be refreshed every 7 days. Needs iOS / iPadOS 18 or later.
+
 ## Build
 
-SwiftUI, no third-party Swift packages. Needs Xcode 27 (tested on 27.2) and iOS / iPadOS 18 or later. There is no App Store build.
+SwiftUI, no third-party Swift packages. Needs Xcode 27 (tested on 27.2).
 
 ```bash
 git clone https://github.com/Wildchiken/Vitro.git

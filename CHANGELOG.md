@@ -4,6 +4,8 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-05
+
 ### Added
 
 - **Long images**: pick messages in a conversation and turn them into one shareable image. A preview shows it before sharing, with a signature block naming the model that answered (can be turned off). Replies are drawn as in the chat, with formulas, tables and highlighted code; wide content wraps or shrinks instead of being cut off. Citation numbers are left out, and Mermaid diagrams appear as their source.
@@ -21,18 +23,17 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 - Tables fit the screen and wrap their text. Only a table with too many columns for that scrolls sideways, fading at the cut-off edge.
 - Tapping Send closes the keyboard. A hardware-keyboard Return still keeps it open for the next message.
 - If the API key can't be saved to the Keychain, Vitro says so instead of showing it as saved.
-- On first launch, “Verify and Start” is one large filled button along the bottom edge, in reach above the keyboard; it never greys out, and without a key it puts the cursor in the key field. “Later” is neutral, and “Get an API Key” comes right after the key field.
+- On first launch, “Verify & Continue” is one large filled button along the bottom edge, in reach above the keyboard; it never greys out, and without a key it puts the cursor in the key field. “Set Up Later” is neutral, and “Get an API Key” comes right after the key field.
 - The long-press menu leads with Copy for the selected text, then Create Long Image… and Copy Full Reply (Copy Message and Edit on your own messages), so the long image no longer hides behind the “>” arrow. Share, Quote, Read Aloud and Regenerate follow in groups. “Select for Image” became “Create Long Image…”, as in the title menu, and “Quote Reply” became “Quote”.
 
 ### Fixed
 
-- On iOS 26, chats had a grey slab as a title bar in dark mode; going back with a swipe it grew to the height of the list’s large title, covered the content and could stay behind. The bar now draws nothing and content is cut off below it.
 - Text and tables no longer show below the composer.
 - “Back to bottom” appears again when the end of a reply is hidden under the composer.
 - On short phones in landscape, the composer’s lower edge no longer sits under the keyboard.
-- Long images shrink long code lines to fit and indent the ones that still wrap; the preview no longer shows content behind its title.
 - Inline code has a smaller, lighter box, and the brand mark reads better in dark mode.
 - Sharing into Vitro from another app crashed the share extension on Send, and the content only appeared the next time Vitro was opened. Send now opens Vitro with it.
+- A sideloaded copy whose re-signer renamed the bundle and its App Group still receives content from the share extension.
 - A reply with very deeply nested quotes or lists could crash the app.
 - A code block of a few hundred lines showed as an empty grey box.
 - New Chat from inside a chat brought up the keyboard and then dropped it a second later.
@@ -43,14 +44,12 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 - Search results in the conversation list show no code fences or bold marks, and tapping one in a very long reply opens its start rather than its middle.
 - A streaming reply is split into the same blocks as the finished one, so loose numbered lists and display formulas no longer jump when it ends.
 - Very long replies keep the app more responsive while they stream.
-- Picking messages for a long image no longer leaves text-selection handles on the screen.
 - Message text and tables no longer show through behind the chat title; they fade out below the bar.
 - Text selection handles on messages are blue instead of black.
 - The conversation search field stays visible at accessibility text sizes.
 - Tapping a result in the conversation list's search scrolls to that message and the highlight fades. Before, the chat opened without scrolling and the highlight stayed.
 - Notices no longer sit on the conversation text. Short-lived ones come down over the title bar; standing ones (notifications, a save that failed) sit below it with the conversation starting underneath. All notices, including the cards under a failed or interrupted reply, share one look.
 - On iPhone, the list's New Chat and Settings buttons no longer show through the keyboard while searching, or cover the composer while a chat slides in.
-- The model list's "updated" time is written in the app's language; the Chinese screen could read "now更新".
 
 ## [1.0.0] - 2026-11-29
 
