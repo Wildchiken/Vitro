@@ -114,6 +114,10 @@ final class MockReadAloud: ReadAloudControlling {
 final class MockToast: ToastPresenting {
     var shown: [(String, AppNoticeStyle)] = []
     var lastAction: ToastAction?
+    var lifetime: Duration = .seconds(8)
+    var retracted: [UUID] = []
+    var actionLifetime: Duration { lifetime }
+    func retract(actionID: UUID) { retracted.append(actionID) }
     func show(_ text: String, style: AppNoticeStyle, link: URL?, linkTitle: String?, action: ToastAction?) {
         shown.append((text, style))
         lastAction = action

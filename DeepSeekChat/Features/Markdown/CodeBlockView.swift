@@ -244,8 +244,9 @@ struct CodeBlockView: View {
         .accessibilityLabel(accessibilityLabel)
     }
 
+    /// Leading tabs become four spaces. Nothing else changes: widening two-space indents broke text diagrams.
     private static func normalizeIndentation(_ raw: String) -> String {
-        let lines = raw.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+        raw.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
             var idx = line.startIndex
             var prefix = ""
             while idx < line.endIndex && (line[idx] == " " || line[idx] == "\t") {
@@ -253,21 +254,6 @@ struct CodeBlockView: View {
                 idx = line.index(after: idx)
             }
             return prefix + line[idx...]
-        }
-        let positiveIndents: [Int] = lines.compactMap { line in
-            let spaces = line.prefix(while: { $0 == " " }).count
-            let rest = line.dropFirst(spaces)
-            guard !rest.isEmpty, !rest.hasPrefix("*"), spaces > 0 else { return nil }
-            return spaces
-        }
-        guard positiveIndents.min() == 2 else {
-            return lines.joined(separator: "\n")
-        }
-        return lines.map { line in
-            let spaces = line.prefix(while: { $0 == " " }).count
-            let rest = line.dropFirst(spaces)
-            guard spaces > 0, !rest.hasPrefix("*") else { return line }
-            return String(repeating: " ", count: spaces * 2) + rest
         }.joined(separator: "\n")
     }
 

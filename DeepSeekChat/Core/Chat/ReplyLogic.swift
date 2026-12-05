@@ -141,18 +141,37 @@ enum ReplyLogic {
         return rounds
     }
 
+    /// Dictated words added after typed ones: a space between them unless one is there already, or either side is
+    /// Chinese or Japanese, which are written without spaces.
+    static func appendingDictation(_ spoken: String, to typed: String) -> String {
+        guard let last = typed.last, let first = spoken.first else { return typed + spoken }
+        func unspaced(_ character: Character) -> Bool {
+            character.unicodeScalars.contains {
+                (0x2E80...0x9FFF).contains($0.value) || (0xF900...0xFAFF).contains($0.value)
+                    || (0xFF00...0xFFEF).contains($0.value)
+            }
+        }
+        let separate = !last.isWhitespace && !first.isWhitespace && !first.isPunctuation
+            && !unspaced(last) && !unspaced(first)
+        return separate ? typed + " " + spoken : typed + spoken
+    }
+
     /// Files referenced by Files API file_id: images as `image`, others as `document`.
     /// Attachments still lacking a serverId (no local original) are left out of the request.
-    private static func fileBlocks(_ files: [FileAttachment]) -> [UserBlockParam] {
+    private static func fileBlocks(_ files: [FileAttachment], images: Bool = true) -> [UserBlockParam] {
         files.compactMap { file in
             guard let serverId = file.serverId else { return nil }
+            // An earlier image would make a model without image input reject the whole conversation.
+            if file.isImage && !images {
+                return UserBlockParam(kind: .text("[An image was attached here. This model can't read images.]"))
+            }
             return UserBlockParam(kind: file.isImage ? .image(fileId: serverId) : .document(fileId: serverId))
         }
     }
 
     /// With files, content is a block array: files first, then text.
-    private static func userParam(_ message: UserMessage) -> MessageParam {
-        let blocks = fileBlocks(message.files)
+    private static func userParam(_ message: UserMessage, images: Bool = true) -> MessageParam {
+        let blocks = fileBlocks(message.files, images: images)
         if blocks.isEmpty { return .userText(message.content) }
         return .userBlocks(blocks + (message.content.isEmpty ? [] : [UserBlockParam(kind: .text(message.content))]))
     }
@@ -205,7 +224,7 @@ enum ReplyLogic {
     /// Converts the conversation into request messages: paired usable rounds, then this round's question.
     /// For continuation the current assistant reply is appended last.
     static func requestMessages(history: [Message], question: UserMessage, prefix: AssistantMessage? = nil,
-                                thinking: Bool, latestReminder: String?) -> [MessageParam] {
+                                thinking: Bool, latestReminder: String?, images: Bool = true) -> [MessageParam] {
         var messages: [MessageParam] = []
         var previousReminder: String?
         func appendReminder(_ reminder: String?) {
@@ -217,8 +236,11 @@ enum ReplyLogic {
         for (user, reply) in contextRounds(history) {
             // A historical question with no text and no uploaded files is empty: omit it with its answer.
             if user.content.isEmpty && fileBlocks(user.files).isEmpty { continue }
-            appendReminder(reply.latestReminder)
-            messages.append(userParam(user))
+            // Replayed with this round's place, so a cleared location isn't sent again.
+            appendReminder(reply.latestReminder.map { stored in
+                latestReminder.map { LatestReminder.replacingPlace(in: stored, with: $0) } ?? stored
+            })
+            messages.append(userParam(user, images: images))
             messages.append(.assistant(assistantParam(reply)))
         }
         appendReminder(latestReminder)

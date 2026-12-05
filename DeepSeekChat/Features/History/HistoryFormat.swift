@@ -22,6 +22,7 @@ extension HistoryArchive {
             var messageCount: Int
             var insertedAt: String
             var updatedAt: String
+            var pinned = false
         }
 
         struct SessionFile {
@@ -32,6 +33,51 @@ extension HistoryArchive {
             var insertedAt: String
             var updatedAt: String
             var messages: [ChatMessage]
+            var pinned = false
+            var extras = Extras()
+        }
+
+        /// What Vitro keeps beyond the exchange format, under the key `vitro`; other readers skip it.
+        struct Extras: Equatable {
+            var systemPrompt: String?
+            var model: String?
+            var thinking: Bool?
+            var search: Bool?
+            /// Model that wrote each reply, by message number.
+            var replyModels: [Int: String] = [:]
+
+            init(systemPrompt: String? = nil, model: String? = nil, thinking: Bool? = nil, search: Bool? = nil,
+                 replyModels: [Int: String] = [:]) {
+                self.systemPrompt = systemPrompt
+                self.model = model
+                self.thinking = thinking
+                self.search = search
+                self.replyModels = replyModels
+            }
+
+            /// Anything missing or of the wrong type is left unset: these are conveniences, not conversation.
+            init(_ value: Any?) {
+                guard let object = value as? [String: Any] else { return }
+                systemPrompt = object["system_prompt"] as? String
+                model = object["model"] as? String
+                thinking = object["thinking"] as? Bool
+                search = object["search"] as? Bool
+                for (key, model) in object["reply_models"] as? [String: String] ?? [:] {
+                    if let number = Int(key) { replyModels[number] = model }
+                }
+            }
+
+            var json: [String: Any] {
+                var object: [String: Any] = [:]
+                if let systemPrompt { object["system_prompt"] = systemPrompt }
+                if let model { object["model"] = model }
+                if let thinking { object["thinking"] = thinking }
+                if let search { object["search"] = search }
+                if !replyModels.isEmpty {
+                    object["reply_models"] = Dictionary(uniqueKeysWithValues: replyModels.map { (String($0.key), $0.value) })
+                }
+                return object
+            }
         }
 
         enum Role: String { case user = "USER", assistant = "ASSISTANT" }
@@ -187,6 +233,12 @@ extension HistoryArchive.Format {
         return id
     }
 
+    /// Attachment ids become file names on disk, so one that isn't a plain name is replaced. Failing here instead
+    /// would be swallowed with the whole fragment and the attachments would silently vanish.
+    static func fileId(_ value: Any?) throws -> String {
+        SafePath.component(for: try string(value))
+    }
+
     /// The version decides format compatibility; field structure is checked by the readers.
     static func checkManifest(_ value: Any?) throws {
         let version = try record(value)["export_format_version"]
@@ -218,7 +270,9 @@ extension HistoryArchive.Format {
             currentMessageId: try count(item["current_message_id"]),
             insertedAt: try time(item["inserted_at"]),
             updatedAt: try time(item["updated_at"]),
-            messages: try list(item["messages"], readMessage)
+            messages: try list(item["messages"], readMessage),
+            pinned: item["pinned"] as? Bool ?? false,
+            extras: Extras(item["vitro"])
         )
     }
 
@@ -256,7 +310,7 @@ extension HistoryArchive.Format {
     private static func readFileEntry(_ value: Any?) throws -> FileEntry {
         let item = try record(value)
         return FileEntry(
-            id: try string(item["id"]),
+            id: try fileId(item["id"]),
             fileName: try string(item["file_name"]),
             fileSize: Int64(try count(item["file_size"])),
             tokenUsage: try nullable(item["token_usage"], count),
@@ -329,7 +383,7 @@ extension HistoryArchive.Format {
 
     static func indexEntry(_ file: SessionFile) -> SessionIndexEntry {
         SessionIndexEntry(id: file.id, title: file.title, messageCount: file.messages.count,
-                          insertedAt: file.insertedAt, updatedAt: file.updatedAt)
+                          insertedAt: file.insertedAt, updatedAt: file.updatedAt, pinned: file.pinned)
     }
 
     static func encode(_ value: Any) throws -> Data {
@@ -339,15 +393,19 @@ extension HistoryArchive.Format {
 
 extension HistoryArchive.Format.SessionIndexEntry {
     var json: HistoryArchive.Format.Object {
-        ["id": id, "title": orNull(title), "pinned": false, "message_count": messageCount,
+        ["id": id, "title": orNull(title), "pinned": pinned, "message_count": messageCount,
          "inserted_at": insertedAt, "updated_at": updatedAt]
     }
 }
 
 extension HistoryArchive.Format.SessionFile {
     var json: HistoryArchive.Format.Object {
-        ["id": id, "title": orNull(title), "pinned": false, "current_message_id": currentMessageId,
-         "inserted_at": insertedAt, "updated_at": updatedAt, "messages": messages.map(\.json)]
+        var object: HistoryArchive.Format.Object = [
+            "id": id, "title": orNull(title), "pinned": pinned, "current_message_id": currentMessageId,
+            "inserted_at": insertedAt, "updated_at": updatedAt, "messages": messages.map(\.json),
+        ]
+        if extras != HistoryArchive.Format.Extras() { object["vitro"] = extras.json }
+        return object
     }
 }
 

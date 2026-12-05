@@ -129,7 +129,7 @@ final class SettingsViewModel {
             case .network:
                 keyError = tr("commonNetworkErrorToast")
             default:
-                keyError = tr("apiKeyVerificationFailed", ["message": error.localizedDescription])
+                keyError = tr("apiKeyVerificationFailed", ["message": connectionMessage(error)])
             }
         }
     }
@@ -150,9 +150,17 @@ final class SettingsViewModel {
             modelRefreshError = switch APIErrorCondition.classify(error) {
             case .unauthorized: tr("apiKeyInvalid")
             case .network: tr("commonNetworkErrorToast")
-            default: error.localizedDescription
+            default: connectionMessage(error)
             }
         }
+    }
+
+    /// A page where a model list should be, or a redirect to another host, means the address is wrong; say that
+    /// rather than the raw reply.
+    private func connectionMessage(_ error: Error) -> String {
+        let api = error as? APIError
+        let wrongAddress = api?.kind == .protocolError || (300..<400).contains(api?.status ?? 0)
+        return wrongAddress ? tr("replyUnexpectedResponse") : error.localizedDescription
     }
 
     func testConnection() async {
@@ -169,7 +177,7 @@ final class SettingsViewModel {
             let msg: String = switch APIErrorCondition.classify(error) {
             case .unauthorized: tr("apiKeyInvalid")
             case .network: tr("commonNetworkErrorToast")
-            default: error.localizedDescription
+            default: connectionMessage(error)
             }
             connectionStatus = StatusMessage(text: msg, isError: true)
         }

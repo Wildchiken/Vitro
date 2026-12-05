@@ -55,6 +55,7 @@ struct DeepSeekChatApp: App {
         }
         self.webSecurityPort = nil
         #endif
+        DeepSeekAPI.purgeCachedResponsesFromEarlierVersions()
         _container = State(initialValue: AppContainer.shared)
         self.previewDynamicTypeSize = nil
         self.initialLaunchEffects = nil

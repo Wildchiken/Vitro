@@ -17,7 +17,13 @@ struct APIConfig: Sendable {
             break
         }
         while value.hasSuffix("/") { value.removeLast() }
-        return value.isEmpty ? Self.defaultBaseURL : value
+        guard !value.isEmpty else { return Self.defaultBaseURL }
+        if value.contains("://") { return value }
+        // A bare host: https, except on this device, where a local gateway rarely has a certificate.
+        let authority = value.lowercased().prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+        let host = authority.hasPrefix("[") ? authority.prefix { $0 != "]" } + "]" : authority.prefix { $0 != ":" }
+        let local = ["localhost", "127.0.0.1", "[::1]"].contains(String(host))
+        return (local ? "http://" : "https://") + value
     }
 
     /// True when the normalized endpoint uses cleartext HTTP to a non-loopback host.
@@ -51,7 +57,7 @@ enum DeepSeekAPI {
 
     static let session: URLSession = {
         let configuration = makeConfiguration()
-        return URLSession(configuration: configuration)
+        return URLSession(configuration: configuration, delegate: SameOriginRedirects(), delegateQueue: nil)
     }()
 
     private static let streamingDelegate = StreamingSessionDelegate()
@@ -61,13 +67,44 @@ enum DeepSeekAPI {
         return URLSession(configuration: configuration, delegate: streamingDelegate, delegateQueue: nil)
     }()
 
-    private static func makeConfiguration() -> URLSessionConfiguration {
+    static func makeConfiguration() -> URLSessionConfiguration {
         let configuration = URLSessionConfiguration.default
+        // Requests carry the API key, attachments and recordings: none of that may be written to a disk cache.
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         // Thinking + search can take a while before the first byte; the server sends pings.
         configuration.timeoutIntervalForRequest = 600
         configuration.timeoutIntervalForResource = 60 * 60
         configuration.waitsForConnectivity = false
         return configuration
+    }
+
+    /// The key and the chat go only to the configured host. A redirect is followed only when it stays on the same
+    /// scheme, host and port, or upgrades http to https on the same host.
+    static func allowsRedirect(from original: URL?, to target: URL?) -> Bool {
+        guard let original, let target,
+              let from = original.scheme?.lowercased(), let to = target.scheme?.lowercased(),
+              let host = original.host?.lowercased(), host == target.host?.lowercased() else { return false }
+        let fromPort = original.port ?? (from == "https" ? 443 : 80)
+        let toPort = target.port ?? (to == "https" ? 443 : 80)
+        if from == to { return fromPort == toPort }
+        return from == "http" && to == "https" && (fromPort == toPort || (fromPort == 80 && toPort == 443))
+    }
+
+    /// Versions up to 1.1.0 let requests land in the shared URL cache. Removes that once.
+    static func purgeCachedResponsesFromEarlierVersions(defaults: UserDefaults = .standard) {
+        let flag = "purgedURLCacheAfter110"
+        guard !defaults.bool(forKey: flag) else { return }
+        URLCache.shared.removeAllCachedResponses()
+        // Removing entries leaves their bytes in the database file, so the files go too.
+        if let bundleId = Bundle.main.bundleIdentifier,
+           let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let directory = caches.appendingPathComponent(bundleId, isDirectory: true)
+            for name in ["Cache.db", "Cache.db-shm", "Cache.db-wal", "fsCachedData"] {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            }
+        }
+        defaults.set(true, forKey: flag)
     }
 
     // MARK: Plumbing
@@ -151,12 +188,19 @@ enum DeepSeekAPI {
         request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
         let (data, _) = try await send(request)
+        return try modelIDs(from: data)
+    }
+
+    static func modelIDs(from data: Data) throws -> [String] {
         struct ModelsResponse: Decodable {
             struct Item: Decodable { var id: String }
             var data: [Item]?
         }
+        // A 200 alone proves nothing: any web page answers with one. A model list is what says this is the API.
         guard let decoded = try? JSONDecoder().decode(ModelsResponse.self, from: data),
-              let items = decoded.data else { return [] }
+              let items = decoded.data else {
+            throw APIError(kind: .protocolError, message: "Not an API response")
+        }
         return Array(Set(items.map(\.id).filter { !$0.isEmpty })).sorted()
     }
 
@@ -335,6 +379,19 @@ struct MultipartForm {
     }
 }
 
+/// Refusing a redirect hands the 3xx response back to the caller, which reports it as an HTTP error.
+private final class SameOriginRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(DeepSeekAPI.allowsRedirect(from: task.originalRequest?.url, to: request.url) ? request : nil)
+    }
+}
+
 /// Chunked URLSession delegate that streams OS-delivered `Data` buffers directly to `AsyncThrowingStream`.
 private final class StreamingSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     final class Entry {
@@ -364,6 +421,16 @@ private final class StreamingSessionDelegate: NSObject, URLSessionDataDelegate, 
         lock.lock()
         entries.removeValue(forKey: taskIdentifier)
         lock.unlock()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(DeepSeekAPI.allowsRedirect(from: task.originalRequest?.url, to: request.url) ? request : nil)
     }
 
     func urlSession(

@@ -144,8 +144,12 @@ final class UploadManager: FileUploading {
             await self.acquire()
             defer { self.release() }
             try Task.checkCancellation()
+            // Every upload passes here (new files, restored drafts, stored originals): no photo takes its location.
+            let bytes = isImage
+                ? await Task.detached { SharedImageNormalizer.removingLocation(from: data) ?? data }.value
+                : data
             let object = try await client.uploadFile(
-                config, data: data, filename: name, mimeType: mimeType,
+                config, data: bytes, filename: name, mimeType: mimeType,
                 purpose: AttachmentRules.purpose(name: name, isImage: isImage))
             return object.id
         }

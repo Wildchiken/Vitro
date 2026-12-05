@@ -136,4 +136,13 @@ enum LatestReminder {
             L10n.t("latestReminderLanguage", locale: locale),
         ].joined(separator: ",")
     }
+
+    /// `stored` with the place of `current`. An earlier round's reminder is replayed with today's setting, so a
+    /// location that was cleared or changed is not sent again. The place may itself contain commas.
+    static func replacingPlace(in stored: String, with current: String) -> String {
+        let old = stored.split(separator: ",", omittingEmptySubsequences: false)
+        let new = current.split(separator: ",", omittingEmptySubsequences: false)
+        guard old.count >= 5, new.count >= 5 else { return current }
+        return (old[0..<2] + new[2..<(new.count - 2)] + old.suffix(2)).joined(separator: ",")
+    }
 }

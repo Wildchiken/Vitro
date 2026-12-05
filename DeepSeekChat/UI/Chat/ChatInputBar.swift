@@ -502,7 +502,7 @@ struct ChatInputBar: View {
     private func appendTranscript(_ transcript: String, for targetDraftKey: String) {
         guard !transcript.isEmpty else { return }
         let current = drafts.draft(for: targetDraftKey).text
-        drafts.setText(current.isEmpty ? transcript : current + transcript, for: targetDraftKey)
+        drafts.setText(ReplyLogic.appendingDictation(transcript, to: current), for: targetDraftKey)
     }
 
     private func send() {

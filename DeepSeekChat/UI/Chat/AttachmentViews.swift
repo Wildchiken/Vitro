@@ -261,7 +261,7 @@ struct AttachmentPreview: View {
             }
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ds-preview-\(UUID().uuidString)", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let target = dir.appendingPathComponent(file.name.isEmpty ? "file" : file.name)
+            let target = dir.appendingPathComponent(SafePath.fileName(file.name))
             do {
                 try data.write(to: target, options: .atomic)
                 tempDir = dir

@@ -1,5 +1,37 @@
 import Foundation
 
+/// Guards for names that come from outside the app (imported archives, attachment metadata) before they become part
+/// of a path.
+enum SafePath {
+    /// True when `name` can be used as one path component exactly as it is.
+    static func isComponent(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && name.utf8.count <= 200
+            && !name.unicodeScalars.contains { $0 == "/" || $0 == "\\" || $0 == "\0" }
+    }
+
+    /// `name` when it is safe, else a stand-in derived from it: the same input always gives the same result.
+    static func component(for name: String) -> String {
+        guard !isComponent(name) else { return name }
+        // FNV-1a: stable across launches, unlike `hashValue`.
+        let hash = name.utf8.reduce(UInt64(0xcbf2_9ce4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+        return "imported-" + String(hash, radix: 16)
+    }
+
+    /// A display name turned into a safe file name; separators become `_` and the extension is kept.
+    static func fileName(_ name: String) -> String {
+        var cleaned = String(String.UnicodeScalarView(name.unicodeScalars.map {
+            $0 == "/" || $0 == "\\" || $0 == "\0" ? "_" : $0
+        }))
+        if cleaned.utf8.count > 200 {
+            let ext = (cleaned as NSString).pathExtension.prefix(16)
+            var stem = (cleaned as NSString).deletingPathExtension
+            while stem.utf8.count > 160 { stem.removeLast() }
+            cleaned = ext.isEmpty ? stem : "\(stem).\(ext)"
+        }
+        return isComponent(cleaned) ? cleaned : "file"
+    }
+}
+
 /// File-based persistence (the iOS counterpart of chat-demo's IndexedDB `db.ts`).
 ///
 /// Layout under Application Support/ChatData:
@@ -140,7 +172,7 @@ actor SessionRepository: SessionPersisting {
     /// Saves the session and any new attachment originals (written before the session that references them).
     func save(_ session: Session, files: [StoredFile] = []) async throws {
         var index = try loadIndex()
-        for file in files where !FileManager.default.fileExists(atPath: fileURL(file.id).path) {
+        for file in files where SafePath.isComponent(file.id) && !FileManager.default.fileExists(atPath: fileURL(file.id).path) {
             try file.data.write(to: fileURL(file.id), options: .atomic)
         }
         let data = try encoder.encode(session)
@@ -183,7 +215,7 @@ actor SessionRepository: SessionPersisting {
         try? FileManager.default.removeItem(at: sessionURL(id))
         try writeIndex(index)
         let stillUsed = Set(index.values.flatMap(\.fileIds))
-        for fileId in removed?.fileIds ?? [] where !stillUsed.contains(fileId) {
+        for fileId in removed?.fileIds ?? [] where SafePath.isComponent(fileId) && !stillUsed.contains(fileId) {
             try? FileManager.default.removeItem(at: fileURL(fileId))
         }
         if await shouldSyncSearchIndex() {
@@ -200,12 +232,14 @@ actor SessionRepository: SessionPersisting {
     // MARK: Files
 
     func loadFile(_ id: String) -> Data? {
-        try? Data(contentsOf: fileURL(id))
+        guard SafePath.isComponent(id) else { return nil }
+        return try? Data(contentsOf: fileURL(id))
     }
 
     /// Synchronous file read for export (called from the export task on this actor's behalf).
     nonisolated func loadFileSync(_ id: String) -> Data? {
-        try? Data(contentsOf: root.appendingPathComponent("files", isDirectory: true).appendingPathComponent(id))
+        guard SafePath.isComponent(id) else { return nil }
+        return try? Data(contentsOf: root.appendingPathComponent("files", isDirectory: true).appendingPathComponent(id))
     }
 
     /// Loads every session (for export). Throws if a listed session can't be read.
@@ -232,7 +266,7 @@ actor SessionRepository: SessionPersisting {
         do {
             try fm.createDirectory(at: stagingSessions, withIntermediateDirectories: true)
             try fm.createDirectory(at: stagingFiles, withIntermediateDirectories: true)
-            for file in files {
+            for file in files where SafePath.isComponent(file.id) {
                 try file.data.write(to: stagingFiles.appendingPathComponent(file.id), options: .atomic)
             }
             var entries: [IndexEntry] = []

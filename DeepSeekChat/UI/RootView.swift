@@ -297,7 +297,7 @@ struct RootView: View {
             }
             Task { @MainActor in
                 container.drafts.flush()
-                await store.flushAllForBackground()
+                await store.flushAllForBackground(commitDelete: phase == .background)
                 if bgTask != .invalid {
                     UIApplication.shared.endBackgroundTask(bgTask)
                     bgTask = .invalid
@@ -544,8 +544,10 @@ struct RootView: View {
             await store.initialize()
             router.showChat()
             switch link {
-            case let .newChat(prompt, thinking, search, startVoice):
-                openNewChatInCurrentWindow(prompt: prompt, thinking: thinking, search: search, startVoice: startVoice)
+            case let .newChat(prompt, _, _, _):
+                // A URL can come from any web page or app, so it only fills in the prompt. Starting the microphone
+                // or changing switches is left to the App Intents behind widgets, Control Center and Shortcuts.
+                openNewChatInCurrentWindow(prompt: prompt, thinking: nil, search: nil, startVoice: false)
 
             case let .openSession(id, messageId):
                 windowSession.hasExplicitSessionNavigation = true

@@ -40,11 +40,12 @@ extension ChatStore {
         unsaved.forEach(persist)
     }
 
-    /// Flushes unsaved sessions, commits any pending soft delete, and awaits active save chains.
-    func flushAllForBackground() async {
+    /// Flushes unsaved sessions, commits any pending soft delete, and awaits active save chains. A pending delete is
+    /// left alone while the app is only inactive (Control Center, the app switcher), so Undo is still there after.
+    func flushAllForBackground(commitDelete: Bool = true) async {
         guard !importingHistory else { return }
         unsaved.forEach(persist)
-        await flushPendingDelete()
+        if commitDelete { await flushPendingDelete() }
         let activeSaves = Array(saveChains.values)
         for task in activeSaves {
             await task.value
@@ -54,7 +55,7 @@ extension ChatStore {
     /// Removes a session immediately from the UI and delays permanent disk deletion so the user can undo.
     func softDelete(
         _ id: String,
-        commitDelay: Duration = .seconds(5),
+        commitDelay: Duration? = nil,
         toast overrideToast: (any ToastPresenting)? = nil,
         onUndo: (@MainActor @Sendable () -> Void)? = nil
     ) {
@@ -88,13 +89,18 @@ extension ChatStore {
 
         removeSessionForSoftDelete(at: index, id: id, wasActive: wasActive)
 
+        let targetToast = overrideToast ?? self.toast
+        // The delete becomes permanent when the Undo button goes away, not before.
+        let delay = commitDelay ?? targetToast.actionLifetime
         let commitTask = Task { [weak self] in
-            try? await Task.sleep(for: commitDelay)
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self else { return }
             await self.commitPendingIfMatching(id: id)
         }
+        let undo = ToastAction(title: L10n.t("undo", locale: settings.locale)) { [weak self] in
+            self?.undoDelete()
+        }
 
-        let targetToast = overrideToast ?? self.toast
         pendingDelete = PendingDelete(
             id: id,
             summary: summary,
@@ -105,18 +111,12 @@ extension ChatStore {
             epoch: epoch,
             commitTask: commitTask,
             toast: targetToast,
+            undoActionID: undo.id,
             onUndo: onUndo
         )
 
-        targetToast.show(
-            L10n.t("sessionDeleted", locale: settings.locale),
-            style: .info,
-            link: nil,
-            linkTitle: nil,
-            action: ToastAction(title: L10n.t("undo", locale: settings.locale)) { [weak self] in
-                self?.undoDelete()
-            }
-        )
+        targetToast.show(L10n.t("sessionDeleted", locale: settings.locale), style: .info, link: nil, linkTitle: nil,
+                         action: undo)
     }
 
     /// Restores the most recently soft-deleted session before its delayed disk commit fires.
@@ -169,6 +169,7 @@ extension ChatStore {
         guard !deleting.contains(id) else { return }
         deleting.insert(id)
         defer { deleting.remove(id) }
+        pending.toast?.retract(actionID: pending.undoActionID)
 
         await streams.cancelling.removeValue(forKey: id)?.value
         await streams.tasks[id]?.value

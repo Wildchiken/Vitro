@@ -4,7 +4,6 @@ import WidgetKit
 
 private enum WidgetDeepLinks {
     static let newChatURL = URL(string: "vitro://new")!
-    static let voiceAskURL = URL(string: "vitro://new?voice=1")!
     static let brandAccent = Color(red: 0x4D / 255.0, green: 0x6B / 255.0, blue: 0xFE / 255.0)
 }
 
@@ -149,7 +148,8 @@ private struct DeepSeekQuickActionsView: View {
                     .background(WidgetDeepLinks.brandAccent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
 
-                Link(destination: WidgetDeepLinks.voiceAskURL) {
+                // An App Intent rather than a link: any web page can open a URL, so URLs never start the microphone.
+                Button(intent: OpenVoiceAskControlIntent()) {
                     HStack(spacing: 8) {
                         Image(systemName: "mic.fill")
                             .font(.body.weight(.semibold))
@@ -162,6 +162,7 @@ private struct DeepSeekQuickActionsView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.quaternary.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding(14)

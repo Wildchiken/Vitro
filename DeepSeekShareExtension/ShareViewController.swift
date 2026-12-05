@@ -513,7 +513,11 @@ private final class ShareExtensionModel {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
         let rawName = suggestedName.flatMap { !$0.isEmpty ? $0 : nil } ?? url.lastPathComponent
-        let resolvedName = rawName.isEmpty ? "File_\(fallbackIndex + 1)" : rawName
+        var resolvedName = rawName.isEmpty ? "File_\(fallbackIndex + 1)" : rawName
+        // Some apps suggest a name without its extension ("Notes v1.2"), which would read as an unsupported file.
+        if !SharedAttachmentPolicy.isAccepted(resolvedName), SharedAttachmentPolicy.isAccepted("file.\(url.pathExtension)") {
+            resolvedName += ".\(url.pathExtension)"
+        }
         let ext = SharedAttachmentPolicy.fileExtension(resolvedName)
         let type = UTType(filenameExtension: ext)
         let mime = type?.preferredMIMEType ?? "application/octet-stream"

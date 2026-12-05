@@ -58,6 +58,7 @@ final class ChatStore {
         let epoch: Int
         let commitTask: Task<Void, Never>
         let toast: (any ToastPresenting)?
+        let undoActionID: UUID
         let onUndo: (@MainActor @Sendable () -> Void)?
     }
 

@@ -229,20 +229,23 @@ extension ChatStore {
             do {
                 let prepared = try await prepareFiles(sessionId, request)
                 preparing = false
-                // Continuation reuses the original snapshot; new/regenerated replies get a fresh one.
+                // Continuation reuses the original snapshot (with today's place); new/regenerated replies get a fresh one.
+                let today = LatestReminder.make(locale: settings.locale, location: settings.location)
                 let latestReminder = prepared.prefix?.latestReminder
-                    ?? LatestReminder.make(locale: settings.locale, location: settings.location)
+                    .map { LatestReminder.replacingPlace(in: $0, with: today) } ?? today
                 reply.latestReminder = latestReminder
                 updateActiveStream(sessionId, reply: reply)
                 persist(sessionId)
 
                 let effectiveCustomPrompt = sessionCache[sessionId]?.systemPrompt ?? settings.customSystemPrompt
+                let model = initial.model ?? resolvedModel(for: sessionId)
                 let body = CreateMessageRequest(
-                    model: initial.model ?? resolvedModel(for: sessionId),
+                    model: model,
                     system: ReplyLogic.composedSystemPrompt(custom: effectiveCustomPrompt),
                     messages: ReplyLogic.requestMessages(history: prepared.history, question: prepared.question,
                                                          prefix: prepared.prefix, thinking: initial.thinking ?? false,
-                                                         latestReminder: latestReminder),
+                                                         latestReminder: latestReminder,
+                                                         images: ChatModel.supportsImages(model)),
                     thinking: initial.thinking == true,
                     effort: settings.thinkingEffort,
                     tools: ReplyLogic.serverTools(search: initial.search ?? false),

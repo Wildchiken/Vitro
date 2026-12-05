@@ -134,7 +134,9 @@ enum AttachmentProcessor {
         if let web = preferred.first(where: { images.contains($0) }) { return web }
         if let image = images.first { return image }
         let isTextOrLink: (UTType) -> Bool = { $0.conforms(to: .text) || $0.conforms(to: .url) }
-        if let file = types.first(where: { $0.conforms(to: .data) && !isTextOrLink($0) }) { return file }
+        if let file = types.first(where: {
+            $0.conforms(to: .data) && !isTextOrLink($0) && !UploadExtensions.richTextCompanions.contains($0.identifier)
+        }) { return file }
         // A copied text file (.txt, .md, code) is only text by type; it is a file when it has a name.
         if provider.suggestedName != nil, let text = types.first(where: { $0.conforms(to: .text) && !$0.conforms(to: .url) }) {
             return text
@@ -190,11 +192,6 @@ enum AttachmentProcessor {
     /// Whether the pasteboard holds something the attachment row can take. Uses type metadata only, so it never
     /// triggers the system "pasted from" notice.
     static func pasteboardHasAttachableContent(_ pasteboard: UIPasteboard = .general) -> Bool {
-        if pasteboard.hasImages { return true }
-        return pasteboard.types.contains { identifier in
-            guard let type = UTType(identifier) else { return false }
-            if type == .fileURL { return true }
-            return type.conforms(to: .data) && !type.conforms(to: .text) && !type.conforms(to: .url)
-        }
+        UploadExtensions.holdsFiles(types: pasteboard.types, hasImages: pasteboard.hasImages, hasText: pasteboard.hasStrings)
     }
 }

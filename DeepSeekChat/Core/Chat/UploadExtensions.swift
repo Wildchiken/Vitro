@@ -1,9 +1,29 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Allowed upload extensions (generated from chat-demo src/services/uploadExts.ts; no heic/heif).
 /// Stored as a whitespace-separated string so the compiler doesn't type-check a huge literal.
 enum UploadExtensions {
     static let all: Set<String> = Set(raw.split(whereSeparator: \.isWhitespace).map(String.init))
+
+    /// What copied or dragged *text* brings along (Safari puts a web archive and RTFD next to the words). These
+    /// conform to `public.data` but are not files.
+    static let richTextCompanions: Set<String> = [
+        "com.apple.webarchive", "com.apple.flat-rtfd", "com.apple.rtfd", "com.apple.uikit.attributedstring",
+    ]
+
+    /// Whether a pasteboard holds something for the attachment row rather than for the text field.
+    static func holdsFiles(types: [String], hasImages: Bool, hasText: Bool) -> Bool {
+        if hasImages { return true }
+        let kinds = types.compactMap { UTType($0) }
+        if kinds.contains(where: { $0.conforms(to: .fileURL) }) { return true }
+        // Copied text can carry private formats of its own, so next to text only an uploadable type counts.
+        return kinds.contains { type in
+            guard type.conforms(to: .data), !type.conforms(to: .text), !type.conforms(to: .url),
+                  !richTextCompanions.contains(type.identifier) else { return false }
+            return !hasText || type.preferredFilenameExtension.map { all.contains($0.lowercased()) } == true
+        }
+    }
 
     private static let raw = """
     wxml wxss wxs axml acss sjs swan ttml ttss qml qss pdf png jpg jpeg svg svgz bmp gif webp ico xbm

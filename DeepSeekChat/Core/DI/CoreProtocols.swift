@@ -9,6 +9,7 @@ enum AppNoticeStyle: Sendable {
 
 /// Interactive button displayed inside a transient toast (e.g. Undo soft delete).
 struct ToastAction: Sendable {
+    let id = UUID()
     let title: String
     let handler: @MainActor @Sendable () -> Void
 }
@@ -17,9 +18,16 @@ struct ToastAction: Sendable {
 @MainActor
 protocol ToastPresenting: AnyObject {
     func show(_ text: String, style: AppNoticeStyle, link: URL?, linkTitle: String?, action: ToastAction?)
+    /// How long a toast with a button stays up. What the button can undo has to last as long.
+    var actionLifetime: Duration { get }
+    /// Takes down the toast carrying this action, if it is still shown or waiting.
+    func retract(actionID: UUID)
 }
 
 extension ToastPresenting {
+    var actionLifetime: Duration { .seconds(8) }
+    func retract(actionID: UUID) {}
+
     func show(
         _ text: String,
         style: AppNoticeStyle = .info,

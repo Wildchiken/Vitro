@@ -366,4 +366,10 @@ final class WindowRoutingToastProxy: ToastPresenting {
     ) {
         windows?.preferredWindow()?.toast.show(text, style: style, link: link, linkTitle: linkTitle, action: action)
     }
+
+    var actionLifetime: Duration { windows?.preferredWindow()?.toast.actionLifetime ?? .seconds(8) }
+
+    func retract(actionID: UUID) {
+        windows?.preferredWindow()?.toast.retract(actionID: actionID)
+    }
 }

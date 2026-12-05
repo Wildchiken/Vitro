@@ -101,8 +101,15 @@ final class IncrementalMarkdownEngine {
                 }
                 prevWasBlank = false
             } else if let close = openMathClose {
-                if line.trimmingCharacters(in: .whitespaces).hasSuffix(close) {
+                if let range = MarkdownBlockParser.closingRange(of: close, in: line) {
                     openMathClose = nil
+                    // The parser reads what follows the closing marker as a new line, which may open a block.
+                    let after = String(line[range.upperBound...])
+                    if let fence = MarkdownBlockParser.fenceStart(MarkdownBlockParser.trimLeading(after)) {
+                        openFence = fence
+                    } else if let math = MarkdownBlockParser.mathOpening(after) {
+                        openMathClose = math.closed ? nil : math.close
+                    }
                 }
                 prevWasBlank = false
             } else if let fence = MarkdownBlockParser.fenceStart(trimmed) {

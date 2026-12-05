@@ -65,14 +65,21 @@ final class ToastCenter: ToastPresenting {
         }
     }
 
+    /// Toasts with a button (Undo, a link) stay long enough to reach for; VoiceOver users get twice the time.
+    var actionLifetime: Duration { .seconds(UIAccessibility.isVoiceOverRunning ? 16 : 8) }
+
+    func retract(actionID: UUID) {
+        if queued?.action?.id == actionID { queued = nil }
+        if current?.action?.id == actionID { dismiss() }
+    }
+
     private func present(_ toast: Toast) {
         current = toast
         AccessibilityNotification.Announcement(toast.text).post()
         dismissTask?.cancel()
         let id = toast.id
-        // Toasts with a button (Undo, a link) stay long enough to reach for; VoiceOver users get twice the time.
-        let base: Double = (toast.link == nil && toast.action == nil) ? 3.5 : 8
-        let delay: Duration = .seconds(UIAccessibility.isVoiceOverRunning ? base * 2 : base)
+        let delay: Duration = (toast.link == nil && toast.action == nil)
+            ? .seconds(UIAccessibility.isVoiceOverRunning ? 7 : 3.5) : actionLifetime
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, self?.current?.id == id else { return }

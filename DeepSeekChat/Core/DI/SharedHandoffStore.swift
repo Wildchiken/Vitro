@@ -145,6 +145,46 @@ enum SharedImageNormalizer {
         UTType.webP.identifier: ("webp", "image/webp"),
     ]
 
+    /// Whether the image says where it was taken (EXIF GPS or the matching XMP tags).
+    static func hasLocation(_ source: CGImageSource) -> Bool {
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        if properties?[kCGImagePropertyGPSDictionary] != nil { return true }
+        guard let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil) else { return false }
+        return CGImageMetadataCopyTagWithPath(metadata, nil, "exif:GPSLatitude" as CFString) != nil
+    }
+
+    /// The image without its location. Returns `data` itself when it carries none, and nil when the format can't be
+    /// written back (WebP). Orientation and the other metadata stay.
+    static func removingLocation(from data: Data) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), hasLocation(source) else { return data }
+        // Lossless rewrite first. It writes only the metadata it is handed, so the original's goes back in.
+        var options: [CFString: Any] = [kCGImageMetadataShouldExcludeGPS: true]
+        if let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil) {
+            options[kCGImageDestinationMetadata] = metadata
+        }
+        if let clean = rewrite(source, { CGImageDestinationCopyImageSource($0, source, options as CFDictionary, nil) }) {
+            return clean
+        }
+        // Formats without a lossless rewrite (PNG among them) are encoded again without the GPS dictionary.
+        return rewrite(source) { destination in
+            let drop = [kCGImagePropertyGPSDictionary: kCFNull as Any] as CFDictionary
+            for index in 0..<CGImageSourceGetCount(source) {
+                CGImageDestinationAddImageFromSource(destination, source, index, drop)
+            }
+            return CGImageDestinationFinalize(destination)
+        }
+    }
+
+    /// Writes `source` anew in its own format; nil unless the result is free of location.
+    private static func rewrite(_ source: CGImageSource, _ write: (CGImageDestination) -> Bool) -> Data? {
+        let output = NSMutableData()
+        guard let type = CGImageSourceGetType(source),
+              let destination = CGImageDestinationCreateWithData(output, type, CGImageSourceGetCount(source), nil),
+              write(destination),
+              let check = CGImageSourceCreateWithData(output, nil), !hasLocation(check) else { return nil }
+        return output as Data
+    }
+
     /// Inspects whether the image at `url` has an alpha channel without decoding pixels.
     static func imageHasAlpha(at url: URL) -> Bool {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
@@ -201,17 +241,25 @@ enum SharedImageNormalizer {
                 let filename = "\(baseStem).\(passthrough.ext)"
                 let destURL = destinationDirectory.appendingPathComponent("\(UUID().uuidString)-\(filename)")
                 do {
-                    try fm.copyItem(at: sourceURL, to: destURL)
+                    var size = rawSize
+                    if hasLocation(source) {
+                        let original = try Data(contentsOf: sourceURL, options: .mappedIfSafe)
+                        guard let clean = removingLocation(from: original) else { throw CocoaError(.fileWriteUnknown) }
+                        try clean.write(to: destURL, options: .atomic)
+                        size = Int64(clean.count)
+                    } else {
+                        try fm.copyItem(at: sourceURL, to: destURL)
+                    }
                     return Result(
                         fileURL: destURL,
                         filename: filename,
                         mimeType: passthrough.mime,
-                        byteSize: rawSize,
+                        byteSize: size,
                         hasAlpha: hasAlpha,
                         copiedOriginal: true
                     )
                 } catch {
-                    // Fall through to re-encode if copy fails.
+                    // Fall through to re-encode (which drops all metadata) if the copy fails.
                 }
             }
 
@@ -246,17 +294,19 @@ enum SharedImageNormalizer {
 
             try? fm.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
 
+            // A photo whose location can't be removed in place is re-encoded below, which drops all metadata.
             if let typeId, let passthrough = passthroughTypes[typeId], Int64(data.count) <= maxBytes,
-               fitsPassthroughDimension(source, typeId: typeId, maxDimension: maxDimension) {
+               fitsPassthroughDimension(source, typeId: typeId, maxDimension: maxDimension),
+               let clean = removingLocation(from: data) {
                 let filename = "\(baseStem).\(passthrough.ext)"
                 let destURL = destinationDirectory.appendingPathComponent("\(UUID().uuidString)-\(filename)")
                 do {
-                    try data.write(to: destURL, options: .atomic)
+                    try clean.write(to: destURL, options: .atomic)
                     return Result(
                         fileURL: destURL,
                         filename: filename,
                         mimeType: passthrough.mime,
-                        byteSize: Int64(data.count),
+                        byteSize: Int64(clean.count),
                         hasAlpha: hasAlpha,
                         copiedOriginal: true
                     )

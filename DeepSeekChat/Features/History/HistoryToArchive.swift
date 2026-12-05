@@ -65,13 +65,21 @@ extension HistoryArchive {
                 currentId = 0
             }
 
+            var replyModels: [Int: String] = [:]
+            for case let .assistant(reply) in ordered {
+                if let model = reply.model, let number = ids[reply.id] { replyModels[number] = model }
+            }
+
             return Format.SessionFile(
                 id: session.id,
                 title: session.title.isEmpty ? nil : session.title,
                 currentMessageId: currentId,
                 insertedAt: Time.format(session.createdAt),
                 updatedAt: Time.format(session.updatedAt),
-                messages: messages
+                messages: messages,
+                pinned: session.pinned,
+                extras: Format.Extras(systemPrompt: session.systemPrompt, model: session.model,
+                                      thinking: session.thinking, search: session.search, replyModels: replyModels)
             )
         }
 

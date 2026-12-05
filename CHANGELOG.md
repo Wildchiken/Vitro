@@ -4,6 +4,30 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-05
+
+### Security
+
+- An imported history archive could write or delete files outside the chat folder, including the app's settings. Attachment ids that aren't plain file names are now replaced on import.
+- API requests, uploads and recordings, with the API key, were kept in the app's URL cache. Nothing is cached now, and the old cache is removed on first launch.
+- The API's redirects are followed only on the same host (http to https counts).
+- Photos no longer carry where they were taken: the location is removed when they are attached and before upload.
+- A location cleared or changed in Settings was still sent with a chat's earlier rounds.
+- Opening a `vitro://` link no longer starts voice input or changes DeepThink and Search. Widgets, Control Center and Shortcuts still do.
+
+### Fixed
+
+- Text copied from a web page pastes into the message field again.
+- Undo after deleting a chat lasts as long as its button, also after Control Center or the app switcher.
+- Export keeps pins, each chat's system prompt, model, DeepThink and Search, and which model wrote each reply.
+- Text after a closing `$$` no longer turns the rest of the reply into a formula.
+- Code with two-space indents is shown as written, so text diagrams line up.
+- An address that answers with a web page no longer passes the connection test, and an address typed without `https://` works.
+- Dictated text is no longer glued to what was typed.
+- A chat with an earlier image can continue on a model that can't read images.
+- A backup of a chat that ended on a question can be imported again.
+- A file shared into Vitro without its extension in the name is no longer rejected.
+
 ## [1.1.0] - 2026-12-05
 
 ### Added

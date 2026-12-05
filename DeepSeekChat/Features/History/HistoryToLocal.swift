@@ -18,15 +18,24 @@ extension HistoryArchive {
             let (messages, rootId) = try buildTree(file)
             let createdAt = Time.parseArchive(file.insertedAt) ?? Date()
             let updatedAt = Time.parseArchive(file.updatedAt) ?? createdAt
-            let session = Session(
+            var session = Session(
                 id: file.id,
                 // Empty title displays as "New chat" and exports back as null.
                 title: file.title ?? "",
                 createdAt: createdAt,
                 updatedAt: updatedAt,
-                messages: messages,
+                messages: messages.map { message in
+                    guard case var .assistant(reply) = message, let number = Int(reply.id) else { return message }
+                    reply.model = file.extras.replyModels[number]
+                    return .assistant(reply)
+                },
                 rootMessageId: rootId
             )
+            session.pinned = file.pinned
+            session.systemPrompt = file.extras.systemPrompt
+            session.model = file.extras.model
+            session.thinking = file.extras.thinking
+            session.search = file.extras.search
 
             var images: [String: String] = [:]
             let dirPrefix = Paths.sessionFilesDir(file.id)
@@ -66,11 +75,11 @@ extension HistoryArchive {
                     guard raw.role == .user else { throw HistoryArchiveError("backupInvalidBranches") }
                 } else {
                     guard let parent else { throw HistoryArchiveError("backupInvalidBranches") }
-                    let sameRole: Bool = switch (parent, raw.role) {
-                    case (.user, .user), (.assistant, .assistant): true
-                    default: false
+                    // A question may follow an unanswered question: a chat imported ending on one continues that way,
+                    // and Vitro's own export of it has to import again.
+                    if case (.assistant, .assistant) = (parent, raw.role) {
+                        throw HistoryArchiveError("backupInvalidBranches")
                     }
-                    if sameRole { throw HistoryArchiveError("backupInvalidBranches") }
                 }
 
                 var local: Message = raw.role == .user ? .user(toUser(raw)) : .assistant(toAssistant(raw))

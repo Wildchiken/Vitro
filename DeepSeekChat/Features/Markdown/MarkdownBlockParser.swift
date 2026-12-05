@@ -27,6 +27,7 @@ enum MarkdownBlockParser {
     static func parseBlocks(_ lines: [String], depth: Int = 0) -> [MarkdownBlock] {
         let nests = depth < maxNesting
         var blocks: [MarkdownBlock] = []
+        var lines = lines
         let n = lines.count
         var i = 0
         while i < n {
@@ -61,7 +62,12 @@ enum MarkdownBlockParser {
             // Display math
             if let math = mathBlock(lines, at: i) {
                 blocks.append(math.block)
-                i = math.next
+                if let trailing = math.trailing {
+                    i = math.next - 1
+                    lines[i] = trailing
+                } else {
+                    i = math.next
+                }
                 continue
             }
 
@@ -358,7 +364,7 @@ enum MarkdownBlockParser {
     static func mathOpening(_ line: String) -> (close: String, closed: Bool, rest: Substring)? {
         let t = Substring(line.trimmingCharacters(in: .whitespaces))
         let close: String
-        if t.hasPrefix("$$") {
+        if t.hasPrefix("$$") && !t.hasPrefix("$$$") {
             close = "$$"
         } else if t.hasPrefix("\\[") {
             close = "\\]"
@@ -374,27 +380,43 @@ enum MarkdownBlockParser {
         return (close, true, rest[..<range.lowerBound])
     }
 
-    private static func mathBlock(_ lines: [String], at i: Int) -> (block: MarkdownBlock, next: Int)? {
+    /// The closing marker on a line. A run of three or more dollar signs is not one.
+    static func closingRange(of close: String, in line: String) -> Range<String.Index>? {
+        var from = line.startIndex
+        while let range = line.range(of: close, range: from..<line.endIndex) {
+            guard close == "$$", range.upperBound < line.endIndex, line[range.upperBound] == "$" else { return range }
+            from = line[range.upperBound...].firstIndex { $0 != "$" } ?? line.endIndex
+        }
+        return nil
+    }
+
+    /// `trailing` is text that followed the closing marker on its line; it is read again as an ordinary line.
+    private static func mathBlock(_ lines: [String], at i: Int) -> (block: MarkdownBlock, next: Int, trailing: String?)? {
         guard let opening = mathOpening(lines[i]) else { return nil }
         let (close, rest) = (opening.close, opening.rest)
         if opening.closed {
-            return (.math(rest.trimmingCharacters(in: .whitespaces), closed: true), i + 1)
+            return (.math(rest.trimmingCharacters(in: .whitespaces), closed: true), i + 1, nil)
         }
         var content: [String] = []
         let head = rest.trimmingCharacters(in: .whitespaces)
         if !head.isEmpty { content.append(head) }
+        // "$$ moderate" with nothing mathematical about it is words (a price band) unless it closes right below.
+        let wordy = !head.isEmpty && !head.contains(where: { "\\^_={".contains($0) })
         var j = i + 1
         while j < lines.count {
             let lt = lines[j].trimmingCharacters(in: .whitespaces)
-            if lt.hasSuffix(close) {
-                let before = lt.dropLast(2).trimmingCharacters(in: .whitespaces)
+            if wordy && lt.isEmpty { return nil }
+            if let range = closingRange(of: close, in: lt) {
+                let before = lt[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
                 if !before.isEmpty { content.append(before) }
-                return (.math(content.joined(separator: "\n"), closed: true), j + 1)
+                let after = lt[range.upperBound...].trimmingCharacters(in: .whitespaces)
+                return (.math(content.joined(separator: "\n"), closed: true), j + 1, after.isEmpty ? nil : after)
             }
             content.append(lines[j])
             j += 1
         }
-        return (.math(content.joined(separator: "\n"), closed: false), lines.count)
+        if wordy { return nil }
+        return (.math(content.joined(separator: "\n"), closed: false), lines.count, nil)
     }
 
     // MARK: - Line classification
