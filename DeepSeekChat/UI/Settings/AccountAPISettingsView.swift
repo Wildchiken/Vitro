@@ -10,9 +10,19 @@ struct AccountAPISettingsDetailView: View {
 
     private static let apiKeysURL = URL(string: "https://platform.deepseek.com/api_keys")!
 
+    private func speechModelField(_ title: String, placeholder: String, value: String?,
+                                  save: @escaping (String) -> Void) -> some View {
+        LabeledContent(title) {
+            TextField(placeholder, text: Binding(get: { value ?? "" }, set: save))
+                .multilineTextAlignment(.trailing)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+        }
+    }
+
     var body: some View {
         @Bindable var settings = container.settings
-        let isDefaultEndpoint = settings.apiConfig.origin == APIConfig.defaultBaseURL
+        let isDefaultEndpoint = settings.apiConfig.origin == APIConfig(baseURL: "", apiKey: "", kind: settings.apiKind).origin
 
         Form {
             Section {
@@ -26,6 +36,28 @@ struct AccountAPISettingsDetailView: View {
                         Text(settings.activeProfile.name)
                             .foregroundStyle(Color.secondaryText)
                             .lineLimit(1)
+                    }
+                }
+
+                if settings.profiles.count > 1 {
+                    Picker(tr("voiceProfile"), selection: $settings.voiceProfileId) {
+                        Text(tr("voiceProfileFollow")).tag(String?.none)
+                        ForEach(settings.profiles) { profile in
+                            Text(profile.name).tag(String?.some(profile.id))
+                        }
+                    }
+                }
+
+                if settings.voiceAPIConfig.kind == .openAI {
+                    speechModelField(tr("transcribeModel"), placeholder: OpenAIFormat.transcribeModel,
+                                     value: settings.voiceProfile.transcribeModel) { name in
+                        settings.setSpeechModels(profileId: settings.voiceProfile.id, transcribe: name,
+                                                 speech: settings.voiceProfile.speechModel ?? "")
+                    }
+                    speechModelField(tr("speechModel"), placeholder: OpenAIFormat.speechModel,
+                                     value: settings.voiceProfile.speechModel) { name in
+                        settings.setSpeechModels(profileId: settings.voiceProfile.id,
+                                                 transcribe: settings.voiceProfile.transcribeModel ?? "", speech: name)
                     }
                 }
 
@@ -187,7 +219,7 @@ struct AccountAPISettingsDetailView: View {
                 .disabled(!settings.hasAPIKey || viewModel.testingConnection)
 
                 Button {
-                    settings.apiBaseURL = APIConfig.defaultBaseURL
+                    settings.apiBaseURL = settings.apiKind.defaultBaseURL
                     viewModel.connectionStatus = nil
                 } label: {
                     Text(tr("apiBaseURLReset"))

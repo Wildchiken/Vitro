@@ -187,7 +187,7 @@ final class VoiceInputController {
     private func transcribe(_ audio: Data, operation current: Int) -> Task<String?, Never> {
         state = .transcribing
         resetLevels()
-        guard let config = settings?.apiConfig, let client else {
+        guard let config = settings?.voiceAPIConfig, let client else {
             state = .idle
             return Task { nil }
         }

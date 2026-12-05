@@ -90,7 +90,9 @@ extension ChatStore {
         guard let sessionId, let session = sessionCache[sessionId] else {
             return settings.resolvedModel
         }
-        return (session.model ?? lastAssistantModel(in: session)).map(ChatModel.canonical) ?? settings.resolvedModel
+        let remembered = (session.model ?? lastAssistantModel(in: session)).map(ChatModel.canonical)
+        guard let remembered, settings.serves(model: remembered) else { return settings.resolvedModel }
+        return remembered
     }
 
     func resolvedThinking(for sessionId: String?) -> Bool {

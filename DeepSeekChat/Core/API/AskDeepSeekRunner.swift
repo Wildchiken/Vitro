@@ -33,7 +33,7 @@ enum AskDeepSeekRunner {
         let latestReminder = LatestReminder.make(locale: locale, location: location)
         let body = CreateMessageRequest(
             model: model,
-            system: ReplyLogic.composedSystemPrompt(custom: customSystemPrompt),
+            system: ReplyLogic.composedSystemPrompt(custom: customSystemPrompt, kind: config.kind),
             messages: ReplyLogic.requestMessages(
                 history: [],
                 question: userMessage,

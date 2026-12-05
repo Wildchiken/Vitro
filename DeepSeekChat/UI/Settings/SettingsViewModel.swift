@@ -61,7 +61,7 @@ final class SettingsViewModel {
     }
 
     private static func buildModelChoices(for settings: AppSettings) -> [String] {
-        var result = AppSettings.presetModels
+        var result = settings.offeredPresetModels
         for item in settings.availableModels where !result.contains(item) {
             result.append(item)
         }
@@ -109,11 +109,17 @@ final class SettingsViewModel {
         connectionStatus = nil
         defer { verifyingKey = false }
 
-        let config = APIConfig(baseURL: container.settings.apiBaseURL, apiKey: trimmed)
+        let config = APIConfig(baseURL: container.settings.apiBaseURL, apiKey: trimmed, kind: container.settings.apiKind)
         do {
             let models = try await container.client.verifyAPIKey(config)
             container.settings.apiKey = trimmed
             if !models.isEmpty { container.settings.availableModels = models }
+            // Another service doesn't know DeepSeek's model names: start on one it listed.
+            if config.kind != .deepSeek, !models.isEmpty, !models.contains(container.settings.model) {
+                let newest = models.reversed()
+                container.settings.model = models.first { $0 == "claude-opus-5-5" }
+                    ?? newest.first { $0.hasPrefix(config.kind == .anthropic ? "claude-opus" : "gpt-") } ?? models[0]
+            }
             apiKeyDraft = ""
             let status = container.settings.lastKeychainStatus
             if status == errSecSuccess {

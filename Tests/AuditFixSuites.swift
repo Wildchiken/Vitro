@@ -289,3 +289,17 @@ func testUndoLastsAsLongAsItsButton() async throws {
     try check(afterBackground == nil, "backgrounding commits")
     try checkEqual(toast.retracted.count, 2, "and takes the button down")
 }
+
+@MainActor
+func testVoiceCanUseItsOwnProfile() throws {
+    let suite = "io.github.wildchiken.vitro.voicetests.\(UUID().uuidString)"
+    let defaults = try checkNotNil(UserDefaults(suiteName: suite), "defaults suite")
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let keychain = InMemoryKeychainStore()
+    let settings = AppSettings(defaults: defaults, keychain: keychain)
+    settings.apiKey = "sk-voice"
+    keychain.set("sk-chat", account: AppSettings.keychainAccount(for: "other"))
+    try checkEqual(settings.voiceAPIConfig.apiKey, "sk-voice", "follows chat by default")
+    settings.voiceProfileId = "missing"
+    try checkEqual(settings.voiceAPIConfig.apiKey, "sk-voice", "unknown profile falls back")
+}

@@ -40,6 +40,13 @@ struct APIProfile: Identifiable, Codable, Hashable, Sendable {
     var name: String
     var baseURL: String
     var model: String
+    /// nil for profiles saved before this could be chosen: the address decides.
+    var kind: APIKind?
+    /// Speech model names on OpenAI-compatible services; nil uses the defaults.
+    var transcribeModel: String?
+    var speechModel: String?
+
+    var resolvedKind: APIKind { kind ?? APIKind.detect(baseURL) }
 }
 
 /// Curated system prompt template selectable inside Settings.
@@ -61,6 +68,9 @@ protocol KeychainStoring: Sendable {
 @MainActor
 protocol SettingsProviding: AnyObject {
     var apiConfig: APIConfig { get }
+    var voiceAPIConfig: APIConfig { get }
+    /// Whether the active service knows this model name.
+    func serves(model: String) -> Bool
     var hasAPIKey: Bool { get }
     var resolvedModel: String { get }
     var thinking: Bool { get }
@@ -98,6 +108,7 @@ final class AppSettings: SettingsProviding {
         static let quickPrompts = "vitro:quick-prompts"
         static let showQuickPrompts = "vitro:quick-prompts-enabled"
         static let longImageShowsModelInfo = "vitro:long-image-model-info"
+        static let voiceProfileId = "vitro:voice-profile-id"
     }
 
     static let defaultProfileId = "default"
@@ -189,6 +200,11 @@ final class AppSettings: SettingsProviding {
     private(set) var profiles: [APIProfile]
     private(set) var activeProfileId: String
 
+    /// Profile used for dictation and read-aloud; nil follows the chat's profile.
+    var voiceProfileId: String? {
+        didSet { defaults.set(voiceProfileId, forKey: Keys.voiceProfileId) }
+    }
+
     var apiKey: String? {
         didSet {
             guard !isSwitchingProfile else { return }
@@ -202,6 +218,8 @@ final class AppSettings: SettingsProviding {
             guard !isSwitchingProfile else { return }
             defaults.set(apiBaseURL, forKey: Keys.apiBaseURL)
             if let index = profiles.firstIndex(where: { $0.id == activeProfileId }) {
+                // Fix the type before the address that implied it goes away.
+                if profiles[index].kind == nil { profiles[index].kind = APIKind.detect(oldValue) == .deepSeek ? nil : APIKind.detect(oldValue) }
                 profiles[index].baseURL = apiBaseURL
                 persistProfiles()
             }
@@ -345,6 +363,7 @@ final class AppSettings: SettingsProviding {
 
         self.profiles = initialProfiles
         self.activeProfileId = selected.id
+        self.voiceProfileId = defaults.string(forKey: Keys.voiceProfileId)
         self.apiKey = keychain.get(account: Self.keychainAccount(for: selected.id))
         self.apiBaseURL = selected.baseURL
         self.model = selected.model
@@ -391,18 +410,21 @@ final class AppSettings: SettingsProviding {
     }
 
     @discardableResult
-    func addProfile(name: String, baseURL: String, model: String = ChatModel.default, apiKey newKey: String? = nil) -> APIProfile {
+    func addProfile(name: String, baseURL: String, model: String = ChatModel.default, apiKey newKey: String? = nil,
+                    kind: APIKind? = nil) -> APIProfile {
         let trimmedBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedBase = trimmedBase.isEmpty ? APIConfig.defaultBaseURL : trimmedBase
+        let resolvedBase = trimmedBase.isEmpty ? (kind ?? .deepSeek).defaultBaseURL : trimmedBase
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedModelValue = trimmedModel.isEmpty ? ChatModel.default : trimmedModel
+        let fallbackModel = kind == .anthropic ? "claude-opus-5-5" : ChatModel.default
+        let resolvedModelValue = trimmedModel.isEmpty ? fallbackModel : trimmedModel
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let fallbackName = URL(string: resolvedBase)?.host ?? "Profile"
         let profile = APIProfile(
             id: UUID().uuidString.lowercased(),
             name: trimmedName.isEmpty ? fallbackName : trimmedName,
             baseURL: resolvedBase,
-            model: resolvedModelValue
+            model: resolvedModelValue,
+            kind: kind
         )
         profiles.append(profile)
         persistProfiles()
@@ -443,6 +465,7 @@ final class AppSettings: SettingsProviding {
         keychain.set(nil, account: Self.keychainAccount(for: id))
         profiles.remove(at: index)
         persistProfiles()
+        if voiceProfileId == id { voiceProfileId = nil }
         if activeProfileId == id {
             selectProfile(profiles[0].id)
         }
@@ -469,7 +492,58 @@ final class AppSettings: SettingsProviding {
     }
 
     /// Snapshot used for a single request.
-    var apiConfig: APIConfig { APIConfig(baseURL: apiBaseURL, apiKey: apiKey ?? "") }
+    var apiConfig: APIConfig {
+        APIConfig(baseURL: apiBaseURL, apiKey: apiKey ?? "", kind: apiKind,
+                  transcribeModel: activeProfile.transcribeModel, speechModel: activeProfile.speechModel)
+    }
+
+    /// Switching what the active profile speaks also moves it to that service's address and a model it has.
+    func setActiveKind(_ kind: APIKind) {
+        guard kind != apiKind, let index = profiles.firstIndex(where: { $0.id == activeProfileId }) else { return }
+        profiles[index].kind = kind
+        persistProfiles()
+        apiBaseURL = kind.defaultBaseURL
+        model = kind == .anthropic ? "claude-opus-5-5" : ChatModel.default
+        availableModels = []
+    }
+
+    /// The profile whose speech settings apply: the one chosen for voice, else the chat's.
+    var voiceProfile: APIProfile {
+        profiles.first { $0.id == voiceProfileId } ?? activeProfile
+    }
+
+    func setSpeechModels(profileId: String, transcribe: String, speech: String) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileId }) else { return }
+        let transcribe = transcribe.trimmingCharacters(in: .whitespacesAndNewlines)
+        let speech = speech.trimmingCharacters(in: .whitespacesAndNewlines)
+        profiles[index].transcribeModel = transcribe.isEmpty ? nil : transcribe
+        profiles[index].speechModel = speech.isEmpty ? nil : speech
+        persistProfiles()
+    }
+
+    var apiKind: APIKind { activeProfile.kind ?? APIKind.detect(apiBaseURL) }
+
+    func serves(model name: String) -> Bool {
+        if name == resolvedModel || availableModels.contains(name) { return true }
+        switch apiKind {
+        case .deepSeek: return !name.hasPrefix("claude") && !name.hasPrefix("gpt-")
+        case .anthropic: return name.hasPrefix("claude")
+        case .openAI: return name.hasPrefix("gpt-") && apiConfig.openAIBase.contains("api.openai.com")
+        }
+    }
+
+    /// DeepSeek's own model names are offered only to DeepSeek-format services.
+    var offeredPresetModels: [String] { apiKind == .deepSeek ? Self.presetModels : [] }
+
+    /// Where recordings and read-aloud text go. A chosen profile without a key fails rather than sending them
+    /// to the chat's service.
+    var voiceAPIConfig: APIConfig {
+        guard let id = voiceProfileId, id != activeProfileId,
+              let profile = profiles.first(where: { $0.id == id }) else { return apiConfig }
+        let key = keychain.get(account: Self.keychainAccount(for: id)) ?? ""
+        return APIConfig(baseURL: profile.baseURL, apiKey: key, kind: profile.resolvedKind,
+                         transcribeModel: profile.transcribeModel, speechModel: profile.speechModel)
+    }
 }
 
 /// Hardware-backed Keychain implementation using `SystemKeychainStore`.

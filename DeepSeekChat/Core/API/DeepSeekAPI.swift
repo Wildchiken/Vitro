@@ -4,6 +4,29 @@ import Foundation
 struct APIConfig: Sendable {
     var baseURL: String
     var apiKey: String
+    var kind: APIKind = .deepSeek
+    var transcribeModel: String? = nil
+    var speechModel: String? = nil
+
+    /// Where OpenAI-style paths hang: the address as typed, with /v1 when it names no path.
+    var openAIBase: String {
+        var value = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        while value.hasSuffix("/") { value.removeLast() }
+        if value.isEmpty { return APIKind.openAI.defaultBaseURL }
+        if value.lowercased().hasSuffix("/chat/completions") { value.removeLast("/chat/completions".count) }
+        if !value.contains("://") { value = APIConfig(baseURL: value, apiKey: "").origin }
+        return URL(string: value)?.path.isEmpty == true ? value + "/v1" : value
+    }
+
+    var modelsURL: String {
+        switch kind {
+        case .deepSeek: origin + "/models"
+        case .anthropic: origin + "/v1/models?limit=100"
+        case .openAI: openAIBase + "/models"
+        }
+    }
+
+    var filesBase: String { kind == .anthropic ? origin + "/v1/files" : anthropicBase + "/files" }
 
     static let defaultBaseURL = "https://api.deepseek.com"
 
@@ -11,13 +34,14 @@ struct APIConfig: Sendable {
     var origin: String {
         var value = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while value.hasSuffix("/") { value.removeLast() }
+        if value.isEmpty, kind == .anthropic { return kind.defaultBaseURL }
         let lower = value.lowercased()
         for suffix in ["/anthropic/v1", "/anthropic", "/v1"] where lower.hasSuffix(suffix) {
             value.removeLast(suffix.count)
             break
         }
         while value.hasSuffix("/") { value.removeLast() }
-        guard !value.isEmpty else { return Self.defaultBaseURL }
+        guard !value.isEmpty else { return kind.defaultBaseURL }
         if value.contains("://") { return value }
         // A bare host: https, except on this device, where a local gateway rarely has a certificate.
         let authority = value.lowercased().prefix { $0 != "/" && $0 != "?" && $0 != "#" }
@@ -116,10 +140,22 @@ enum DeepSeekAPI {
         return url
     }
 
-    private static func anthropicHeaders(_ request: inout URLRequest, apiKey: String, beta: Bool) {
+    private static func anthropicHeaders(_ request: inout URLRequest, config: APIConfig, beta: Bool) {
         // DeepSeek's compatible auth header (Authorization: Bearer also works).
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        if beta { request.setValue(filesBeta, forHTTPHeaderField: "anthropic-beta") }
+        request.setValue(config.apiKey, forHTTPHeaderField: "x-api-key")
+        if config.kind == .anthropic {
+            request.setValue(ClaudeFormat.version, forHTTPHeaderField: "anthropic-version")
+        } else if beta {
+            request.setValue(filesBeta, forHTTPHeaderField: "anthropic-beta")
+        }
+    }
+
+    private static func authorize(_ request: inout URLRequest, config: APIConfig) {
+        if config.kind == .anthropic {
+            anthropicHeaders(&request, config: config, beta: false)
+        } else {
+            request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
+        }
     }
 
     static func errorMessage(from data: Data, fallback: String) -> String {
@@ -183,9 +219,9 @@ enum DeepSeekAPI {
     /// GET /models to verify an API key (free). Returns sorted unique model IDs if exposed.
     @discardableResult
     static func verifyAPIKey(_ config: APIConfig) async throws -> [String] {
-        var request = URLRequest(url: try url(config.origin + "/models"))
+        var request = URLRequest(url: try url(config.modelsURL))
         request.httpMethod = "GET"
-        request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
+        authorize(&request, config: config)
         request.timeoutInterval = 15
         let (data, _) = try await send(request)
         return try modelIDs(from: data)
@@ -206,6 +242,9 @@ enum DeepSeekAPI {
 
     /// GET /user/balance to query account credit for the current API profile.
     static func fetchBalance(_ config: APIConfig) async throws -> AccountBalance {
+        guard config.kind.supportsBalance else {
+            throw APIError(kind: .protocolError, message: "No balance endpoint")
+        }
         var request = URLRequest(url: try url(config.origin + "/user/balance"))
         request.httpMethod = "GET"
         request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
@@ -221,17 +260,22 @@ enum DeepSeekAPI {
     /// POST /anthropic/v1/files. No purpose for images; `purpose` must precede `file`.
     static func uploadFile(_ config: APIConfig, data: Data, filename: String, mimeType: String,
                            purpose: FilePurpose?) async throws -> FileObject {
+        // No file store: the original goes inside each request instead.
+        if config.kind == .openAI { return FileObject(id: "inline:" + UUID().uuidString) }
+        let mimeType = config.kind == .anthropic ? try ClaudeFormat.uploadType(filename: filename, mimeType: mimeType, data: data) : mimeType
         var form = MultipartForm()
-        if let purpose { form.addField(name: "purpose", value: purpose.rawValue) }
+        if let purpose, config.kind == .deepSeek { form.addField(name: "purpose", value: purpose.rawValue) }
         form.addFile(name: "file", filename: filename, mimeType: mimeType.isEmpty ? "application/octet-stream" : mimeType, data: data)
-        var request = URLRequest(url: try url(config.anthropicBase + "/files"))
+        var request = URLRequest(url: try url(config.filesBase))
         request.httpMethod = "POST"
-        anthropicHeaders(&request, apiKey: config.apiKey, beta: true)
+        anthropicHeaders(&request, config: config, beta: true)
         request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
         request.httpBody = form.finalize()
         let (body, _) = try await send(request)
         do {
-            return try JSONDecoder().decode(FileObject.self, from: body)
+            var object = try JSONDecoder().decode(FileObject.self, from: body)
+            if config.kind == .anthropic { object.id = ClaudeFormat.idPrefix + object.id }
+            return object
         } catch {
             throw APIError(kind: .protocolError, message: String(decoding: body, as: UTF8.self))
         }
@@ -239,10 +283,12 @@ enum DeepSeekAPI {
 
     /// DELETE /anthropic/v1/files/{file_id}
     static func deleteFile(_ config: APIConfig, fileId: String) async throws {
-        let escaped = fileId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? fileId
-        var request = URLRequest(url: try url(config.anthropicBase + "/files/" + escaped))
+        let raw = fileId.hasPrefix(ClaudeFormat.idPrefix) ? String(fileId.dropFirst(ClaudeFormat.idPrefix.count)) : fileId
+        let escaped = raw.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? fileId
+        if config.kind == .openAI { return }
+        var request = URLRequest(url: try url(config.filesBase + "/" + escaped))
         request.httpMethod = "DELETE"
-        anthropicHeaders(&request, apiKey: config.apiKey, beta: true)
+        anthropicHeaders(&request, config: config, beta: true)
         _ = try await send(request)
     }
 
@@ -250,12 +296,13 @@ enum DeepSeekAPI {
     /// Pings, keep-alive comments and unparsable payloads are skipped. Cancelling the consuming task
     /// cancels the HTTP request.
     static func streamMessage(_ config: APIConfig, body: CreateMessageRequest) -> AsyncThrowingStream<MessageStreamEvent, Error> {
-        AsyncThrowingStream { continuation in
+        if config.kind != .deepSeek { return streamTranslated(config, body: body) }
+        return AsyncThrowingStream { continuation in
             let task = Task.detached(priority: .userInitiated) {
                 do {
                     var request = URLRequest(url: try url(config.anthropicBase + "/messages"))
                     request.httpMethod = "POST"
-                    anthropicHeaders(&request, apiKey: config.apiKey, beta: body.hasFile)
+                    anthropicHeaders(&request, config: config, beta: body.hasFile)
                     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                     request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
                     request.httpBody = try JSONEncoder().encode(body)
@@ -288,12 +335,66 @@ enum DeepSeekAPI {
         }
     }
 
+    /// Claude's and OpenAI's streams, translated into the app's events.
+    private static func streamTranslated(_ config: APIConfig,
+                                         body: CreateMessageRequest) -> AsyncThrowingStream<MessageStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task.detached(priority: .userInitiated) {
+                do {
+                    let claude = config.kind == .anthropic
+                    let address = claude ? config.origin + "/v1/messages" : config.openAIBase + "/chat/completions"
+                    var request = URLRequest(url: try url(address))
+                    request.httpMethod = "POST"
+                    authorize(&request, config: config)
+                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+                    let payload = claude ? try ClaudeFormat.requestBody(body) : try OpenAIFormat.requestBody(body)
+                    request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+                    var decoder = SSEDecoder()
+                    var claudeEvents = ClaudeFormat.StreamTranslator()
+                    var openAIEvents = OpenAIFormat.StreamTranslator()
+                    for try await chunk in openChunkStream(request, expectedContentType: "text/event-stream") {
+                        for sse in decoder.push(chunk) {
+                            let data = Data(sse.data.utf8)
+                            if let error = try? JSONDecoder().decode(APIErrorBody.self, from: data) {
+                                throw APIError(kind: .stream, message: error.error.message)
+                            }
+                            let events = claude ? claudeEvents.events(from: data) : openAIEvents.events(from: sse.data)
+                            for event in events {
+                                continuation.yield(event)
+                                if event == .messageStop {
+                                    continuation.finish()
+                                    return
+                                }
+                            }
+                        }
+                    }
+                    throw APIError(kind: .interrupted, message: "")
+                } catch {
+                    continuation.finish(throwing: mapTransportError(error))
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private static func requireSpeech(_ config: APIConfig) throws {
+        guard config.kind.supportsSpeech else {
+            throw APIError(kind: .protocolError,
+                           message: "This service has no speech. Pick another profile under Voice & Read Aloud.")
+        }
+    }
+
     /// ASR: WAV (mono 16-bit PCM) or Ogg Opus, ≤ 120 s and ≤ 8 MiB; returns the full transcript.
     static func transcribe(_ config: APIConfig, audio: Data, filename: String = "recording.wav",
                            mimeType: String = "audio/wav") async throws -> String {
+        try requireSpeech(config)
+        let openAI = config.kind == .openAI
         var form = MultipartForm()
+        if openAI { form.addField(name: "model", value: config.transcribeModel ?? OpenAIFormat.transcribeModel) }
         form.addFile(name: "file", filename: filename, mimeType: mimeType, data: audio)
-        var request = URLRequest(url: try url(config.toolsBase + "/asr"))
+        var request = URLRequest(url: try url(openAI ? config.openAIBase + "/audio/transcriptions" : config.toolsBase + "/asr"))
         request.httpMethod = "POST"
         request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue(form.contentType, forHTTPHeaderField: "Content-Type")
@@ -313,13 +414,16 @@ enum DeepSeekAPI {
         AsyncThrowingStream { continuation in
             let task = Task.detached(priority: .userInitiated) {
                 do {
-                    var request = URLRequest(url: try url(config.toolsBase + "/tts"))
+                    try requireSpeech(config)
+                    let openAI = config.kind == .openAI
+                    var request = URLRequest(url: try url(openAI ? config.openAIBase + "/audio/speech" : config.toolsBase + "/tts"))
                     request.httpMethod = "POST"
                     request.setValue("Bearer \(config.apiKey)", forHTTPHeaderField: "Authorization")
                     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    let payload: [String: Any] = [
-                        "text": text, "voice_id": voice.rawValue, "format": "pcm", "filter_markdown": true,
-                    ]
+                    let payload: [String: Any] = openAI
+                        ? ["model": config.speechModel ?? OpenAIFormat.speechModel, "input": String(text.prefix(4096)),
+                           "voice": voice == .stella ? "nova" : "onyx", "response_format": "pcm"]
+                        : ["text": text, "voice_id": voice.rawValue, "format": "pcm", "filter_markdown": true]
                     request.httpBody = try JSONSerialization.data(withJSONObject: payload)
                     var pending = Data()
                     pending.reserveCapacity(4800)

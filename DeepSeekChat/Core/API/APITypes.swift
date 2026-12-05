@@ -499,6 +499,8 @@ struct CreateMessageRequest: Encodable, Sendable {
     var safetyCheck = SafetyCheck()
     var title: Title?
     var stream = true
+    /// Originals for endpoints without a file store, by server id. Never encoded.
+    var inlineFiles: [String: InlineFile] = [:]
 
     enum CodingKeys: String, CodingKey {
         case model, system, messages, thinking, tools, title, stream

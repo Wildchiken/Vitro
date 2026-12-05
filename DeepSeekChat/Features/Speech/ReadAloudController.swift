@@ -65,7 +65,7 @@ final class ReadAloudController: ReadAloudControlling {
         self.messageId = messageId
         status = .loading
         // The voice is read when reading starts; a change in settings applies next time.
-        let config = settings.apiConfig
+        let config = settings.voiceAPIConfig
         let voice = settings.ttsVoice
         let client = client
 

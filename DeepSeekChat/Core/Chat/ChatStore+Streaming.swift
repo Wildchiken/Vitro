@@ -58,13 +58,52 @@ extension ChatStore {
     /// The attachment's server id: existing, from a finished upload task, or re-uploaded from the local original.
     /// nil when no original exists locally (imported document metadata): shown, but not sent.
     func ensureServerId(_ file: FileAttachment) async throws -> String? {
-        if let serverId = file.serverId { return serverId }
-        if let serverId = uploads.serverId(for: file.id) { return serverId }
+        let kind = settings.apiConfig.kind
+        if let serverId = file.serverId, kind.canUse(fileId: serverId) { return serverId }
+        if let serverId = uploads.serverId(for: file.id), kind.canUse(fileId: serverId) { return serverId }
         guard let data = await repository.loadFile(file.id) ?? pendingFiles.values.joined().first(where: { $0.id == file.id })?.data else {
             return nil
         }
         return try await uploads.upload(id: file.id, data: data, name: file.name,
                                         isImage: file.isImage, mimeType: file.mimeType)
+    }
+
+    /// Drops ids another service issued, so a file that couldn't be re-uploaded is left out rather than rejected.
+    private func usable(_ files: [FileAttachment]) -> [FileAttachment] {
+        let kind = settings.apiConfig.kind
+        return files.map { file in
+            var file = file
+            if let id = file.serverId, !kind.canUse(fileId: id) { file.serverId = nil }
+            return file
+        }
+    }
+
+    private func usable(_ messages: [Message]) -> [Message] {
+        messages.map { message in
+            guard case var .user(user) = message else { return message }
+            user.files = usable(user.files)
+            return .user(user)
+        }
+    }
+
+    private func usable(_ question: UserMessage) -> UserMessage {
+        var question = question
+        question.files = usable(question.files)
+        return question
+    }
+
+    /// Local originals of every attachment the request names, for endpoints that keep no files.
+    private func inlineFiles(for request: StreamRequest) async -> [String: InlineFile] {
+        var result: [String: InlineFile] = [:]
+        let history = ReplyLogic.contextRounds(request.history).flatMap { $0.0.files }
+        for file in history + request.question.files {
+            guard let serverId = file.serverId ?? uploads.serverId(for: file.id) else { continue }
+            guard let data = await repository.loadFile(file.id)
+                    ?? pendingFiles.values.joined().first(where: { $0.id == file.id })?.data else { continue }
+            let bytes = file.isImage ? SharedImageNormalizer.removingLocation(from: data) ?? data : data
+            result[serverId] = InlineFile(name: file.name, mimeType: file.mimeType, data: bytes)
+        }
+        return result
     }
 
     /// Ensures serverIds before sending. This round's files upload in parallel — any failure fails the send
@@ -96,7 +135,8 @@ extension ChatStore {
         var pending: [FileAttachment] = []
         var seen = Set(serverIds.keys)
         for (user, _) in ReplyLogic.contextRounds(request.history).reversed() {
-            for file in user.files where file.serverId == nil && seen.insert(file.id).inserted {
+            for file in user.files where file.serverId.map(settings.apiConfig.kind.canUse) != true
+                && seen.insert(file.id).inserted {
                 pending.append(file)
             }
         }
@@ -239,10 +279,10 @@ extension ChatStore {
 
                 let effectiveCustomPrompt = sessionCache[sessionId]?.systemPrompt ?? settings.customSystemPrompt
                 let model = initial.model ?? resolvedModel(for: sessionId)
-                let body = CreateMessageRequest(
+                var body = CreateMessageRequest(
                     model: model,
-                    system: ReplyLogic.composedSystemPrompt(custom: effectiveCustomPrompt),
-                    messages: ReplyLogic.requestMessages(history: prepared.history, question: prepared.question,
+                    system: ReplyLogic.composedSystemPrompt(custom: effectiveCustomPrompt, kind: settings.apiConfig.kind),
+                    messages: ReplyLogic.requestMessages(history: usable(prepared.history), question: usable(prepared.question),
                                                          prefix: prepared.prefix, thinking: initial.thinking ?? false,
                                                          latestReminder: latestReminder,
                                                          images: ChatModel.supportsImages(model)),
@@ -251,8 +291,12 @@ extension ChatStore {
                     tools: ReplyLogic.serverTools(search: initial.search ?? false),
                     title: titleRequests.contains(sessionId) ? .init(enabled: true) : nil
                 )
+                let config = settings.apiConfig
+                if config.kind == .openAI {
+                    body.inlineFiles = await inlineFiles(for: prepared)
+                }
                 var blockIndexes: [Int: Int] = [:]
-                for try await event in client.streamMessage(settings.apiConfig, body: body) {
+                for try await event in client.streamMessage(config, body: body) {
                     if case .contentBlockStart = event { receivedContent = true }
                     if case let .messageDelta(stopReason, title?, _) = event,
                        stopReason == .endTurn || stopReason == .maxTokens,

@@ -8,7 +8,7 @@
 
 <p align="center"><a href="README.md">English</a> · <b>简体中文</b> · <a href="#安装">安装</a> · <a href="#构建">构建</a> · <a href="#隐私">隐私</a></p>
 
-<p align="center"><sub>非官方项目，与 DeepSeek 无隶属、授权或背书关系；名称仅用于说明 API 兼容性。</sub></p>
+<p align="center"><sub>非官方项目，与 DeepSeek、Anthropic、OpenAI 均无隶属、授权或背书关系；名称仅用于说明 API 兼容性。</sub></p>
 
 ## 功能
 
@@ -18,6 +18,7 @@
 - **分享**：挑几条消息，生成一张长图
 - **原生**：iPad 多窗口、小组件、控制中心、快捷指令、Spotlight、分享扩展
 - **自主**：自备 Key 和服务地址、多套 API 配置、记录存本机、ZIP 导出
+- **接口**：DeepSeek、Claude 或任意 OpenAI 兼容服务；语音可单独指定配置
 
 ## 截图
 
@@ -42,12 +43,12 @@ git clone https://github.com/Wildchiken/Vitro.git
 open Vitro/DeepSeekChat.xcodeproj
 ```
 
-运行 `DeepSeekChat` scheme，填入你的 [DeepSeek API Key](https://platform.deepseek.com/api_keys)。真机运行前先把 `Config/Local.xcconfig.example` 复制为 `Config/Local.xcconfig`，填上自己的 Bundle ID、App Group 和 Team ID。
+运行 `DeepSeekChat` scheme，选择接口类型并填入你的 Key。思考和联网搜索支持 DeepSeek 和 Claude；Claude 没有语音接口。真机运行前先把 `Config/Local.xcconfig.example` 复制为 `Config/Local.xcconfig`，填上自己的 Bundle ID、App Group 和 Team ID。
 
 ## 隐私
 
 - 没有自建服务器，不做统计分析，开发者拿不到任何数据。
-- Key 只存本机钥匙串；对话、附件、录音只发到你设置的 API 地址。
+- Key 只存本机钥匙串；对话、附件、录音只发到你设置的 API 地址（语音可以单独设置）。
 - 回答里的远程图片，点了才加载。
 
 <details>

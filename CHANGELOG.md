@@ -4,6 +4,15 @@ All notable changes to Vitro are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-05
+
+### Added
+
+- **API types**: a profile can speak to the Claude API (thinking, web search, reading links, images, PDF and text files) or to an OpenAI-compatible service (chat, images, text files, dictation and read-aloud), besides DeepSeek.
+- A separate profile for Voice & Read Aloud, with the dictation and read-aloud model names editable for OpenAI-compatible services.
+- First-run setup asks which API type the key is for.
+- Not yet tried against the official services: OpenAI-compatible endpoints, a separate voice profile, and Claude web search.
+
 ## [1.1.1] - 2026-12-05
 
 ### Security

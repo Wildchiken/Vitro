@@ -237,6 +237,7 @@ struct ChatInputBar: View {
 
     private var capabilityChips: some View {
         HStack(spacing: DSSpacing.xs) {
+            if settings.apiKind.supportsThinking {
             CapabilityChip(title: tr("thinkingSwitchShort"), systemImage: "atom", isOn: thinkingEnabled) {
                 withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
                     thinkingBinding.wrappedValue.toggle()
@@ -252,13 +253,16 @@ struct ChatInputBar: View {
             }
             .accessibilityHint(tr("thinkingEffortChipHint", ["effort": settings.thinkingEffort.localizedName]))
             .accessibilityIdentifier("composer.chip.thinking")
+            }
 
+            if settings.apiKind.supportsSearch {
             CapabilityChip(title: tr("searchShort"), systemImage: "globe", isOn: searchEnabled) {
                 withAnimation(reduceMotion ? nil : DSMotion.quickSpring) {
                     searchBinding.wrappedValue.toggle()
                 }
             }
             .accessibilityIdentifier("composer.chip.search")
+            }
 
         }
         .sensoryFeedback(.selection, trigger: thinkingEnabled)

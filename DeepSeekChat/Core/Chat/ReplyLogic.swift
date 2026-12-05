@@ -7,8 +7,9 @@ enum ReplyLogic {
     static let systemPrompt = "该助手为DeepSeek，由深度求索公司创造。"
 
     /// Appends an optional user-configured system instruction after the base assistant statement.
-    static func composedSystemPrompt(custom: String) -> String {
+    static func composedSystemPrompt(custom: String, kind: APIKind = .deepSeek) -> String {
         let trimmed = custom.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard kind == .deepSeek else { return trimmed }
         guard !trimmed.isEmpty else { return systemPrompt }
         return "\(systemPrompt)\n\n\(trimmed)"
     }

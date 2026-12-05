@@ -216,7 +216,7 @@ struct ChatScreen: View {
 
     /// Models offered for this chat: presets, models the API reported, and the current one.
     private func modelChoices(for sessionId: String?) -> [String] {
-        var result = AppSettings.presetModels
+        var result = settings.offeredPresetModels
         for item in settings.availableModels where !result.contains(item) {
             result.append(item)
         }

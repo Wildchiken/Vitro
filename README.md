@@ -8,7 +8,7 @@
 
 <p align="center"><b>English</b> · <a href="README_ZH.md">简体中文</a> · <a href="#install">Install</a> · <a href="#build">Build</a> · <a href="#privacy">Privacy</a></p>
 
-<p align="center"><sub>Unofficial, not affiliated with or endorsed by DeepSeek. The name only describes API compatibility.</sub></p>
+<p align="center"><sub>Unofficial, not affiliated with or endorsed by DeepSeek, Anthropic or OpenAI. Their names only describe API compatibility.</sub></p>
 
 ## Features
 
@@ -18,6 +18,7 @@
 - **Share**: pick messages, get one long image
 - **Native**: iPad multi-window, widgets, Control Center, Shortcuts, Spotlight, share extension
 - **Yours**: your own key and address, several API profiles, history on the device, ZIP export
+- **APIs**: DeepSeek, Claude, or any OpenAI-compatible service; voice can use its own profile
 
 ## Screenshots
 
@@ -42,12 +43,12 @@ git clone https://github.com/Wildchiken/Vitro.git
 open Vitro/DeepSeekChat.xcodeproj
 ```
 
-Run the `DeepSeekChat` scheme, then paste your [DeepSeek API key](https://platform.deepseek.com/api_keys). For a real device, first copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and set your Bundle ID, App Group and Team ID.
+Run the `DeepSeekChat` scheme, then pick the API type and paste your key. Reasoning and web search work with DeepSeek and Claude; Claude has no speech. For a real device, first copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and set your Bundle ID, App Group and Team ID.
 
 ## Privacy
 
 - No backend and no analytics. The developer collects nothing.
-- Your key stays in the Keychain. Chats, attachments and audio go only to the API address you set.
+- Your key stays in the Keychain. Chats, attachments and audio go only to the API addresses you set.
 - Remote images in replies load only when you tap them.
 
 <details>

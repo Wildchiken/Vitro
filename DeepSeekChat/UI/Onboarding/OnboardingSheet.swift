@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// First-launch onboarding: a system form sheet that asks for a DeepSeek API key.
+/// First-launch onboarding: a system form sheet that asks for an API key and which kind of service it is for.
 /// "Later" is the neutral cancel button in the navigation bar; the one filled action, "Verify and start",
 /// is pinned along the bottom edge, where it stays in reach with the keyboard up.
 struct OnboardingSheet: View {
@@ -20,7 +20,13 @@ private struct OnboardingScreen: View {
     @State private var vm: SettingsViewModel
     @FocusState private var keyFieldFocused: Bool
 
-    private static let apiKeysURL = URL(string: "https://platform.deepseek.com/api_keys")!
+    private var apiKeysURL: URL {
+        switch container.settings.apiKind {
+        case .deepSeek: URL(string: "https://platform.deepseek.com/api_keys")!
+        case .anthropic: URL(string: "https://platform.claude.com/settings/keys")!
+        case .openAI: URL(string: "https://platform.openai.com/api-keys")!
+        }
+    }
 
     init(container: AppContainer, windowSession: WindowSessionController) {
         self.container = container
@@ -52,6 +58,18 @@ private struct OnboardingScreen: View {
                     }
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
+                }
+
+                Section {
+                    Picker(tr("apiKind"), selection: Binding(
+                        get: { settings.apiKind },
+                        set: { settings.setActiveKind($0); vm.keyError = nil }
+                    )) {
+                        ForEach(APIKind.allCases) { kind in
+                            Text(kind == .openAI ? tr("apiKindOpenAI") : kind.displayName).tag(kind)
+                        }
+                    }
+                    .accessibilityIdentifier("onboarding.apiKind")
                 }
 
                 Section {
@@ -93,16 +111,16 @@ private struct OnboardingScreen: View {
 
                 // Someone starting out has no key yet, so where to get one comes before the advanced address.
                 Section {
-                    Link(destination: Self.apiKeysURL) {
+                    Link(destination: apiKeysURL) {
                         Label(tr("apiKeyGet"), systemImage: "arrow.up.right.square")
                     }
                 }
 
-                // Other address: a DeepSeek-compatible gateway or proxy. Collapsed by default; the key is
+                // Other address: a gateway, proxy or another service of the chosen kind. Collapsed by default; the key is
                 // verified against whatever address is set here.
                 Section {
                     DisclosureGroup(tr("onboardingCustomEndpoint")) {
-                        TextField(APIConfig.defaultBaseURL, text: $settings.apiBaseURL)
+                        TextField(settings.apiKind.defaultBaseURL, text: $settings.apiBaseURL)
                             .keyboardType(.URL)
                             .textContentType(.URL)
                             .textInputAutocapitalization(.never)

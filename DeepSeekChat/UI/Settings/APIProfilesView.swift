@@ -101,6 +101,7 @@ struct AddAPIProfileSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @State private var kind = APIKind.deepSeek
     @State private var baseURL = APIConfig.defaultBaseURL
     @State private var apiKey = ""
     @State private var model = ChatModel.default
@@ -110,6 +111,15 @@ struct AddAPIProfileSheet: View {
             Form {
                 Section {
                     TextField(tr("apiProfileNamePlaceholder"), text: $name)
+                    Picker(tr("apiKind"), selection: $kind) {
+                        ForEach(APIKind.allCases) { kind in
+                            Text(kind == .openAI ? tr("apiKindOpenAI") : kind.displayName).tag(kind)
+                        }
+                    }
+                    .onChange(of: kind) { _, newKind in
+                        baseURL = newKind.defaultBaseURL
+                        model = newKind == .deepSeek ? ChatModel.default : newKind == .anthropic ? "claude-opus-5-5" : ""
+                    }
                     TextField(APIConfig.defaultBaseURL, text: $baseURL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -129,11 +139,13 @@ struct AddAPIProfileSheet: View {
                     Button(tr("cancel")) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
+                    // Only the user knows an OpenAI-compatible service's model names.
                     Button(tr("save")) {
-                        settings.addProfile(name: name, baseURL: baseURL, model: model, apiKey: apiKey)
+                        settings.addProfile(name: name, baseURL: baseURL, model: model, apiKey: apiKey, kind: kind)
                         onAdded()
                         dismiss()
                     }
+                    .disabled(kind == .openAI && model.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
