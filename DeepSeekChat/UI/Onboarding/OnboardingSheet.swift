@@ -70,9 +70,7 @@ private struct OnboardingScreen: View {
                         }
                     }
                     .accessibilityIdentifier("onboarding.apiKind")
-                }
 
-                Section {
                     HStack {
                         Group {
                             if vm.revealKey {

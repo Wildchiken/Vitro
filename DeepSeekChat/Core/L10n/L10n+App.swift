@@ -246,7 +246,7 @@ extension L10n {
 
     static let appEn: [String: String] = [
         "appTitle": "Vitro",
-        "apiBaseURLFooter": "Use the address of any service, gateway or proxy that speaks the chosen API type.",
+        "apiBaseURLFooter": "Any service or gateway of the chosen type.",
         "apiBaseURLInsecureWarning": "Warning: this endpoint uses unencrypted HTTP. Your API key and messages may be sent in cleartext.",
         "apiBaseURLReset": "Reset to default",
         "apiKeySection": "API Key",
@@ -309,7 +309,7 @@ extension L10n {
         "unpinSession": "Unpin",
         "sessionListLoadFailedTitle": "Unable to load chats",
         "onboardingTitle": "Welcome to Vitro",
-        "onboardingSubtitle": "Pick the API type and enter your own key: DeepSeek, Claude, or an OpenAI-compatible service.",
+        "onboardingSubtitle": "Pick the API type and enter your own key.",
         "onboardingCustomEndpoint": "Use another service address",
         "onboardingClipboardEmpty": "No key found on the clipboard",
         "onboardingContinue": "Verify & Continue",
