@@ -435,11 +435,12 @@ struct StreamRevealRenderer: TextRenderer {
 
     static func clamp(_ value: Double) -> Double { min(1, max(0, value)) }
 
-    /// Soft tints: olive, rose, blue, mauve, sage. Light enough to read as "not yet final" on either background.
+    /// Tints around the brand blue: blue, indigo, azure, lilac, teal. Soft enough to read as "not yet final" on
+    /// either background, and of a piece with the accent colour.
     static func palette(isDark: Bool) -> [Color] {
         let hex: [UInt32] = isDark
-            ? [0xC9CFA8, 0xE2B9C2, 0xB3C7E3, 0xD2BDDE, 0xB0D3C6]
-            : [0x939C76, 0xB38893, 0x8199B7, 0xA28AAF, 0x83A698]
+            ? [0x9DAEFF, 0xB9A8F6, 0x8FC4F4, 0xCDB4F0, 0x8ED3DE]
+            : [0x5E76EA, 0x7F6CD8, 0x3F8DD3, 0x9877CC, 0x3C9DB0]
         return hex.map { value in
             Color(
                 red: Double((value >> 16) & 0xFF) / 255,

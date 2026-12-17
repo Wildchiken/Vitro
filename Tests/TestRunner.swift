@@ -33,6 +33,7 @@ struct DeepSeekChatTestRunner {
             print("[PASS] Find in conversation: one hit per block, plain snippets, refused text hidden")
 
             try testReadAlong()
+            try testTitleWriter()
             print("[PASS] Read-along: sentences, Markdown-proof matching, pause-calibrated timeline")
 
             try testBranchSwitchDirection()

@@ -27,6 +27,15 @@ func testReadAlong() throws {
     try checkEqual(timeline.sentence(at: ends[1] + 0.05, pauses: ends), 2)
     try checkEqual(timeline.sentence(at: -1, pauses: ends), nil)
 
+    // A comma's short pause past halfway is not the sentence end; the longer pause near the estimate is.
+    let commaText = "这是第一句话，中间有一个逗号停顿。第二句。"
+    let commaTimeline = ReadAlongTimeline(text: commaText)
+    let first = ReadAlong.estimatedSeconds(commaTimeline.sentences[0])
+    let comma = ReadAlongPause(at: first * 0.6, length: 0.2)
+    let end = ReadAlongPause(at: first * 1.05, length: 0.5)
+    try checkEqual(commaTimeline.sentence(at: first * 0.8, pauses: [comma, end]), 0, "A comma does not end the sentence")
+    try checkEqual(commaTimeline.sentence(at: first * 1.1, pauses: [comma, end]), 1)
+
     // Pauses: silence before the first sound is not a pause; a gap between sounds is.
     var detector = PauseDetector(sampleRate: 1000)
     let tone = (0..<300).map { Float(sin(Double($0) * 0.9)) * 0.2 }
@@ -34,6 +43,16 @@ func testReadAlong() throws {
     detector.append(silence + tone + silence + tone)
     try checkEqual(detector.pauses.count, 1)
     try check(abs(detector.pauses[0] - 0.75) < 0.03, "Pause middle near 0.75 s, got \(detector.pauses[0])")
+    try check(abs(detector.found[0].length - 0.3) < 0.03, "Pause length near 0.3 s, got \(detector.found[0].length)")
+}
+
+func testTitleWriter() throws {
+    try checkEqual(TitleWriter.cleaned("标题：「Swift 并发入门」。\n解释"), "Swift 并发入门")
+    try checkEqual(TitleWriter.cleaned("**Title: \"Packing for Iceland\"**"), "Packing for Iceland")
+    try checkEqual(TitleWriter.cleaned("\n\n  “周末徒步路线” \n"), "周末徒步路线")
+    try checkEqual(TitleWriter.cleaned("  。 "), nil)
+    try check(TitleWriter.prompt(question: String(repeating: "a", count: 5000), reply: "b").count < 2600,
+              "Long questions are cut")
 }
 
 func testBranchSwitchDirection() throws {

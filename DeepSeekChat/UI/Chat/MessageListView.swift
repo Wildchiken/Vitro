@@ -23,6 +23,8 @@ struct MessageListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isAtBottom = true
     @State private var autoFollow = false
+    /// The user scrolled during this reply: don't start following it until they come back to the end.
+    @State private var followHeld = false
     @State private var userDragging = false
     @State private var viewportHeight: CGFloat = 0
     @State private var anchoredUserMessageId: String?
@@ -193,8 +195,13 @@ struct MessageListView: View {
             }
             .onScrollPhaseChange { _, newPhase in
                 userDragging = (newPhase == .interacting || newPhase == .decelerating)
-                if userDragging && autoFollow {
+                if userDragging {
                     autoFollow = false
+                    if streaming { followHeld = true }
+                } else if newPhase == .idle, followHeld, isAtBottom {
+                    // Scrolled back down to the end: follow again.
+                    followHeld = false
+                    autoFollow = streaming
                 }
             }
             .onScrollGeometryChange(for: ScrollObservation.self) { geometry in
@@ -258,6 +265,17 @@ struct MessageListView: View {
                 }
             }
             .onChange(of: pathIds, initial: true) { _, ids in shownPath.ids = ids }
+            .onChange(of: streaming) { _, isStreaming in
+                // The action bar staggers in under a finished reply: bring it into view if we were following.
+                guard !isStreaming, autoFollow else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard autoFollow, !userDragging else { return }
+                    withAnimation(reduceMotion ? nil : DSMotion.spring) {
+                        proxy.scrollTo("bottom-sentinel", anchor: .bottom)
+                    }
+                }
+            }
             .onChange(of: lastId) { oldLastId, newLastId in
                 guard newLastId != lastSeenLastId else { return }
                 lastSeenLastId = newLastId
@@ -268,6 +286,7 @@ struct MessageListView: View {
                     anchoredUserMessageId = uid
                     anchoredReplyHeight = 0
                     autoFollow = false
+                    followHeld = false
                     Task { @MainActor in
                         await Task.yield()
                         withAnimation(reduceMotion ? nil : DSMotion.spring) {
@@ -294,6 +313,13 @@ struct MessageListView: View {
             .background {
                 if let activeStream {
                     StreamAutoScrollProbe(stream: activeStream) {
+                        // The question sits at the top while the reply grows under it; once the reply has
+                        // filled the room below, keep its newest lines in view.
+                        if !autoFollow, !followHeld, !userDragging,
+                           anchoredUserMessageId != nil, anchoredReplyHeight > 0,
+                           tailSpacerHeight <= 0 || !isAtBottom {
+                            autoFollow = true
+                        }
                         if autoFollow {
                             proxy.scrollTo("bottom-sentinel", anchor: .bottom)
                         }
@@ -305,6 +331,7 @@ struct MessageListView: View {
                 if !isAtBottom && findMark == nil {
                     Button {
                         anchoredUserMessageId = nil
+                        followHeld = false
                         autoFollow = streaming
                         withAnimation(reduceMotion ? nil : DSMotion.spring) {
                             proxy.scrollTo("bottom-sentinel", anchor: .bottom)

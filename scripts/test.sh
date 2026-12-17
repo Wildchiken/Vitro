@@ -33,6 +33,7 @@ FILES=(
   DeepSeekChat/Features/Markdown/IncrementalMarkdownEngine.swift
   DeepSeekChat/Features/Markdown/MarkdownHighlighter.swift
   DeepSeekChat/Features/Speech/ReadAlong.swift
+  DeepSeekChat/Core/Chat/TitleWriter.swift
   Tests/*.swift
 )
 

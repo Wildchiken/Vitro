@@ -1,15 +1,18 @@
 import AVFoundation
+import MediaPlayer
 import Observation
 import SwiftUI
 
 /// Read aloud (port of readAloud.ts): one reply at a time. Streams raw TTS PCM and schedules it on
 /// an `AVAudioPlayerNode` as it arrives, so audio starts with the first chunk.
-/// Status: loading (requested, silent) → playing → idle when the last buffer has played.
+/// Status: loading (requested, silent) → playing ⇄ paused → idle when the last buffer has played.
+/// Keeps reading in the background and on the lock screen, where the system's Now Playing controls pause,
+/// resume and stop it.
 @MainActor
 @Observable
 final class ReadAloudController: ReadAloudControlling {
 
-    enum Status { case idle, loading, playing }
+    enum Status { case idle, loading, playing, paused }
 
     /// Reply currently being read.
     private(set) var messageId: String?
@@ -27,6 +30,9 @@ final class ReadAloudController: ReadAloudControlling {
     @ObservationIgnored private var follower: Task<Void, Never>?
     @ObservationIgnored private var pauses = PauseDetector(sampleRate: DeepSeekAPI.ttsSampleRate)
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var remoteTargets: [Any] = []
+    /// Shown on the lock screen while reading.
+    @ObservationIgnored private var nowPlayingTitle = ""
 
     /// Extra buffering before the first chunk to absorb network jitter (`START_DELAY`).
     private static let startDelay: TimeInterval = 0.1
@@ -41,15 +47,16 @@ final class ReadAloudController: ReadAloudControlling {
         ) { [weak self] notification in
             guard let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   AVAudioSession.InterruptionType(rawValue: raw) == .began else { return }
-            Task { @MainActor [weak self] in self?.stop() }
+            // A call or an alarm: pause, so reading can go on from the lock screen afterwards.
+            Task { @MainActor [weak self] in self?.pause() }
         })
         observers.append(center.addObserver(
             forName: AVAudioSession.routeChangeNotification, object: session, queue: .main
         ) { [weak self] notification in
-            // Headphones unplugged / Bluetooth gone: stop rather than blast from the speaker.
+            // Headphones unplugged / Bluetooth gone: pause rather than blast from the speaker.
             guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
-            Task { @MainActor [weak self] in self?.stop() }
+            Task { @MainActor [weak self] in self?.pause() }
         })
         observers.append(center.addObserver(
             forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main
@@ -58,9 +65,13 @@ final class ReadAloudController: ReadAloudControlling {
         })
     }
 
-    /// Starts reading a reply; calling it again for the reply being read stops it.
+    /// Starts reading a reply; calling it again for the reply being read stops it, or resumes it if paused.
     func toggle(messageId: String, text: String) {
         let reading = self.messageId
+        if reading == messageId, status == .paused {
+            resume()
+            return
+        }
         stop()
         guard reading != messageId else { return }
 
@@ -86,6 +97,9 @@ final class ReadAloudController: ReadAloudControlling {
         self.player = player
         pauses = PauseDetector(sampleRate: DeepSeekAPI.ttsSampleRate)
         follow(ReadAlongTimeline(text: text), player: player, generation: current)
+        nowPlayingTitle = Self.nowPlayingTitle(for: text)
+        installRemoteCommands()
+        updateNowPlaying()
 
         task = Task { [weak self] in
             var decoder = PCM16Decoder()
@@ -96,7 +110,10 @@ final class ReadAloudController: ReadAloudControlling {
                     guard !samples.isEmpty else { continue }
                     self.pauses.append(samples)
                     player.schedule(samples, startDelay: Self.startDelay)
-                    if self.status == .loading { self.status = .playing }
+                    if self.status == .loading {
+                        self.status = .playing
+                        self.updateNowPlaying()
+                    }
                 }
                 guard let self, current == self.generation, !Task.isCancelled else { return }
                 player.finishScheduling { [weak self] in
@@ -117,6 +134,26 @@ final class ReadAloudController: ReadAloudControlling {
         finish(generation)
     }
 
+    /// Holds the reading where it is; the rest keeps downloading.
+    func pause() {
+        guard status == .playing, let player else { return }
+        player.pause()
+        status = .paused
+        updateNowPlaying()
+    }
+
+    func resume() {
+        guard status == .paused, let player else { return }
+        do {
+            try player.resume()
+            status = .playing
+            updateNowPlaying()
+        } catch {
+            finish(generation)
+            self.error = LocalMessage("ttsFailed")
+        }
+    }
+
     // MARK: Private
 
     /// Publishes the sentence being read whenever it changes.
@@ -126,8 +163,8 @@ final class ReadAloudController: ReadAloudControlling {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(60))
                 guard let self, current == self.generation else { return }
-                guard self.status == .playing, let time = player.playedSeconds else { continue }
-                let key = timeline.sentence(at: time, pauses: self.pauses.pauses).map { timeline.keys[$0] }
+                guard self.status == .playing, let time = player.heardSeconds else { continue }
+                let key = timeline.sentence(at: time, pauses: self.pauses.found).map { timeline.keys[$0] }
                 if key != self.spokenKey { self.spokenKey = key }
             }
         }
@@ -145,6 +182,74 @@ final class ReadAloudController: ReadAloudControlling {
         player = nil
         messageId = nil
         status = .idle
+        removeRemoteCommands()
+    }
+
+    // MARK: Lock screen
+
+    /// The reply's first line, without Markdown marks, as the Now Playing title.
+    static func nowPlayingTitle(for text: String) -> String {
+        let line = ReadAlong.sentences(text).first ?? ""
+        let plain = line
+            .replacingOccurrences(of: #"[#*_`>|~\[\]]"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return plain.count > 60 ? String(plain.prefix(60)) + "…" : plain
+    }
+
+    private func updateNowPlaying() {
+        guard messageId != nil else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            return
+        }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: nowPlayingTitle,
+            MPMediaItemPropertyArtist: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Vitro",
+            MPNowPlayingInfoPropertyPlaybackRate: status == .playing ? 1.0 : 0.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+        ]
+        if let elapsed = player?.heardSeconds {
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    private func installRemoteCommands() {
+        guard remoteTargets.isEmpty else { return }
+        let center = MPRemoteCommandCenter.shared()
+        remoteTargets = [
+            center.playCommand.addTarget { [weak self] _ in
+                MainActor.assumeIsolated { self?.resume() }
+                return .success
+            },
+            center.pauseCommand.addTarget { [weak self] _ in
+                MainActor.assumeIsolated { self?.pause() }
+                return .success
+            },
+            center.togglePlayPauseCommand.addTarget { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if self.status == .paused { self.resume() } else { self.pause() }
+                }
+                return .success
+            },
+            center.stopCommand.addTarget { [weak self] _ in
+                MainActor.assumeIsolated { self?.stop() }
+                return .success
+            },
+        ]
+        for command in [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand, center.stopCommand] {
+            command.isEnabled = true
+        }
+    }
+
+    private func removeRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        let commands = [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand, center.stopCommand]
+        for target in remoteTargets {
+            for command in commands { command.removeTarget(target) }
+        }
+        remoteTargets = []
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 
     private func engineStopped(_ current: Int) {
@@ -179,6 +284,13 @@ private final class PCMStreamPlayer {
     private let format: AVAudioFormat
     private var scheduled = 0
     private var played = 0
+    /// Lengths in samples of buffers scheduled and not yet played, oldest first.
+    private var pendingLengths: [Int] = []
+    private var playedSamples = 0
+    /// When the clock last moved on: the last buffer finished (or playback was due to start), host seconds.
+    private var clockMark: Double?
+    /// While paused, how far into the playing buffer the clock had got.
+    private var pausedInto: Double?
     private var started = false
     private var finished = false
     private var stopped = false
@@ -212,11 +324,31 @@ private final class PCMStreamPlayer {
         }
     }
 
-    /// Seconds of audio played so far, or nil before playback starts.
-    var playedSeconds: Double? {
-        guard started, !stopped, let nodeTime = node.lastRenderTime,
-              let playerTime = node.playerTime(forNodeTime: nodeTime), playerTime.sampleTime >= 0 else { return nil }
-        return Double(playerTime.sampleTime) / playerTime.sampleRate
+    /// Seconds of the voice heard so far, or nil before it starts. Counted from buffers played back, not
+    /// the player's clock, which runs on through gaps when the network falls behind and would then run ahead
+    /// of the voice for the rest of the reply. Between buffers it moves on with the time, at most the length
+    /// of the buffer playing.
+    var heardSeconds: Double? {
+        guard started, !stopped, let clockMark else { return nil }
+        let rate = format.sampleRate
+        let current = Double(pendingLengths.first ?? 0) / rate
+        let into = pausedInto ?? max(0, CACurrentMediaTime() - clockMark)
+        guard into >= 0 else { return nil }
+        return Double(playedSamples) / rate + min(into, current)
+    }
+
+    func pause() {
+        guard started, !stopped, pausedInto == nil else { return }
+        pausedInto = clockMark.map { max(0, CACurrentMediaTime() - $0) } ?? 0
+        node.pause()
+    }
+
+    func resume() throws {
+        guard !stopped, let into = pausedInto else { return }
+        if !engine.isRunning { try engine.start() }
+        node.play()
+        clockMark = CACurrentMediaTime() - into
+        pausedInto = nil
     }
 
     func schedule(_ samples: [Float], startDelay: TimeInterval) {
@@ -228,6 +360,9 @@ private final class PCMStreamPlayer {
             channel.update(from: source.baseAddress!, count: samples.count)
         }
         scheduled += 1
+        // After a gap (nothing left to play), the voice picks up when this buffer arrives, not before.
+        if started, pendingLengths.isEmpty, pausedInto == nil { clockMark = CACurrentMediaTime() }
+        pendingLengths.append(samples.count)
         node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.bufferPlayed()
@@ -238,6 +373,7 @@ private final class PCMStreamPlayer {
             // Start slightly in the future so the next chunk has time to arrive.
             let start = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: startDelay))
             node.play(at: start)
+            clockMark = CACurrentMediaTime() + startDelay + AVAudioSession.sharedInstance().outputLatency
         }
     }
 
@@ -263,6 +399,8 @@ private final class PCMStreamPlayer {
     private func bufferPlayed() {
         guard !stopped else { return }
         played += 1
+        if !pendingLengths.isEmpty { playedSamples += pendingLengths.removeFirst() }
+        if pausedInto == nil { clockMark = CACurrentMediaTime() }
         checkFinished()
     }
 

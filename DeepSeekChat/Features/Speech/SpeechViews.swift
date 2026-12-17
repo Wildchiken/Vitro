@@ -78,11 +78,12 @@ struct ReadingBarsView: View {
     private static let wavePeriod = 1.6
     private static let sweepPeriod = 1.5
 
-    private var playing: Bool { mode == .playing }
+    /// Paused shows the bars still, in the playing colour.
+    private var playing: Bool { mode == .playing || mode == .paused }
 
     var body: some View {
         Group {
-            if reduceMotion {
+            if reduceMotion || mode == .paused {
                 Canvas { context, _ in draw(context, time: nil) }
             } else {
                 TimelineView(.animation) { timeline in

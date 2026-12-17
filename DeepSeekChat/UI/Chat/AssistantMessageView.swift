@@ -443,8 +443,8 @@ struct ReadAloudActionButton: View {
             readAloud.toggle(messageId: messageId, text: text)
         } label: {
             Group {
-                if reading && readAloud.status == .playing {
-                    ReadingBarsView(mode: .playing)
+                if reading && (readAloud.status == .playing || readAloud.status == .paused) {
+                    ReadingBarsView(mode: readAloud.status)
                 } else if reading {
                     ReadingBarsView(mode: .loading)
                 } else {
@@ -457,7 +457,7 @@ struct ReadAloudActionButton: View {
         }
         .buttonStyle(TactileScaleButtonStyle(scale: 0.90))
         .hoverEffect(.highlight)
-        .accessibilityLabel(tr(reading ? "ttsStop" : "ttsPlay"))
+        .accessibilityLabel(tr(reading ? (readAloud.status == .paused ? "ttsResume" : "ttsStop") : "ttsPlay"))
     }
 }
 

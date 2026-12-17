@@ -84,10 +84,11 @@ struct ReadAlongTimeline: Sendable {
         estimates = sentences.map { ReadAlong.estimatedSeconds($0) }
     }
 
-    /// The sentence playing at `time` (seconds of audio played). `pauses` are the middles of the silences
-    /// found so far, in seconds. Each sentence ends at the first pause that falls in a plausible window
-    /// around its estimated end; the estimate scales with how fast the voice has actually been.
-    func sentence(at time: Double, pauses: [Double]) -> Int? {
+    /// The sentence playing at `time` (seconds of audio played). `pauses` are the silences found so far.
+    /// Each sentence ends at a pause in a plausible window around its estimated end: commas pause too, so
+    /// the pick favours long pauses near the estimate over the first short one. The estimate scales with how
+    /// fast the voice has actually been.
+    func sentence(at time: Double, pauses: [ReadAlongPause]) -> Int? {
         guard !sentences.isEmpty, time >= 0 else { return nil }
         var start = 0.0
         var weight = 0.0
@@ -95,11 +96,24 @@ struct ReadAlongTimeline: Sendable {
         var cursor = 0
         for index in sentences.indices {
             let estimate = estimates[index] * scale
-            var end = start + estimate
-            while cursor < pauses.count, pauses[cursor] < start + estimate * 0.5 { cursor += 1 }
-            if cursor < pauses.count, pauses[cursor] <= start + estimate * 1.6 {
-                end = pauses[cursor]
-                cursor += 1
+            let expected = start + estimate
+            var end = expected
+            while cursor < pauses.count, pauses[cursor].at < start + estimate * 0.5 { cursor += 1 }
+            var best: Int?
+            var bestScore = 0.0
+            var probe = cursor
+            while probe < pauses.count, pauses[probe].at <= start + estimate * 1.6 {
+                let distance = min(1, abs(pauses[probe].at - expected) / max(estimate, 0.3))
+                let score = pauses[probe].length * (1 - 0.6 * distance)
+                if score > bestScore {
+                    bestScore = score
+                    best = probe
+                }
+                probe += 1
+            }
+            if let best {
+                end = pauses[best].at
+                cursor = best + 1
             }
             weight += estimates[index]
             if weight > 0 { scale = min(2, max(0.5, end / weight)) }
@@ -108,6 +122,16 @@ struct ReadAlongTimeline: Sendable {
         }
         return sentences.count - 1
     }
+
+    func sentence(at time: Double, pauses: [Double]) -> Int? {
+        sentence(at: time, pauses: pauses.map { ReadAlongPause(at: $0, length: 0.3) })
+    }
+}
+
+/// A silence in the voice: its middle and how long it lasted, in seconds.
+struct ReadAlongPause: Equatable, Sendable {
+    var at: Double
+    var length: Double
 }
 
 /// Finds pauses in mono audio as it arrives: 20 ms windows quieter than `threshold` for at least `minimum`.
@@ -116,7 +140,8 @@ struct PauseDetector: Sendable {
     var threshold: Float = 0.012
     var minimum: Double = 0.18
 
-    private(set) var pauses: [Double] = []
+    private(set) var found: [ReadAlongPause] = []
+    var pauses: [Double] { found.map(\.at) }
     private var position = 0
     private var window: [Float] = []
     private var quietSince: Int?
@@ -147,7 +172,7 @@ struct PauseDetector: Sendable {
             let length = Double(start - since) / sampleRate
             // Silence before the first word is the lead-in, not a sentence end.
             if length >= minimum, since > 0 {
-                pauses.append(Double(since + start) / 2 / sampleRate)
+                found.append(ReadAlongPause(at: Double(since + start) / 2 / sampleRate, length: length))
             }
         }
     }

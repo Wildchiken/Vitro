@@ -105,8 +105,8 @@ struct IridescentPearl: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
-    /// Pink, sky, mint, cream, lilac.
-    private static let colors: [Color] = [0xF4D3E0, 0xCFE0F8, 0xD3F0E3, 0xF6EACB, 0xE2D5F6].map { value in
+    /// Periwinkle, sky, lilac, aqua, rose-lilac: pearl tones around the brand blue.
+    private static let colors: [Color] = [0xD5DCFF, 0xCDE4FA, 0xE3D8FA, 0xD2EEF1, 0xEEDDF5].map { value in
         Color(
             red: Double((value >> 16) & 0xFF) / 255,
             green: Double((value >> 8) & 0xFF) / 255,
@@ -158,7 +158,7 @@ struct IridescentPearl: View {
             .blur(radius: side * 0.035)
             .clipShape(Circle())
             .overlay(Circle().strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.35 : 0.9), lineWidth: 0.75))
-            .shadow(color: Color(red: 0.62, green: 0.55, blue: 0.8).opacity(colorScheme == .dark ? 0.35 : 0.25), radius: 5, y: 1)
+            .shadow(color: Color.brand.opacity(colorScheme == .dark ? 0.4 : 0.22), radius: 5, y: 1)
         }
     }
 }
