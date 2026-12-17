@@ -17,6 +17,8 @@ enum CitationChipTiming {
     static let labelFade: Double = 0.33
     /// The favicon starts this much larger and shrinks to its size as it lands.
     static let startScale: CGFloat = 1.55
+    /// Longest flight, in points; farther take-off points are pulled in along the same line.
+    static let maxDistance: CGFloat = 220
     static var total: Double { flight + landPause + labelFade }
     /// cubic-bezier(0.4, 0, 0.2, 1)
     static let flightCurve = UnitCurve.bezier(

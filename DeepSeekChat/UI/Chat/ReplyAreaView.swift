@@ -39,18 +39,17 @@ struct ReplyAreaView: View {
                             .padding(.top, DSSpacing.sm)
                             .padding(.bottom, hasResponse ? DSSpacing.sm : 0)
                     } label: {
-                        if titleActive {
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                titleText(
-                                    ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: context.date, hasResponse: concluded),
-                                    active: true
-                                )
-                            }
-                        } else {
-                            titleText(
-                                ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: Date(), hasResponse: concluded),
-                                active: false
+                        // One view for every state, so "Thinking" → "Searching" → "Thought for N s" is a blur swap.
+                        TimelineView(.periodic(from: .now, by: titleActive ? 1 : 3600)) { context in
+                            let title = ReplyLayoutBuilder.areaTitle(
+                                layout, streaming: streaming, now: context.date, hasResponse: concluded
                             )
+                            ZStack(alignment: .leading) {
+                                titleText(title, active: titleActive)
+                                    .id(title)
+                                    .transition(reduceMotion ? .identity : .blurSwap)
+                            }
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: title)
                         }
                     }
                     .disclosureGroupStyle(InlineDisclosureStyle())
@@ -271,7 +270,7 @@ private struct SearchStepRow: View {
                                 .foregroundStyle(Color.primaryText)
                                 .lineLimit(1)
                                 .id(index)
-                                .transition(.push(from: .bottom))
+                                .transition(.blurSwap)
                         }
                         .animation(.snappy, value: index)
                     }

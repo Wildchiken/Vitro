@@ -64,6 +64,11 @@ final class StreamPacer {
         arrivalInterval = arrivalInterval * 0.7 + (gap / Double(count)) * 0.3
     }
 
+    /// Seconds until the last released unit has faded in.
+    func remaining(at now: Double) -> Double {
+        max(0, lastBirth - now) + StreamRevealTiming.fadeIn
+    }
+
     func nextBirth(at now: Double) -> Double {
         var interval = min(max(arrivalInterval, StreamRevealTiming.fastestInterval), StreamRevealTiming.slowestInterval)
         let backlog = lastBirth - now
@@ -291,7 +296,7 @@ struct StreamRevealRenderer: TextRenderer {
         }
 
         let target = CGPoint(x: rect.minX + art.iconFrame.midX, y: rect.minY + art.iconFrame.midY)
-        let start = flightStart ?? CGPoint(x: target.x, y: target.y - 28)
+        let start = Self.clampedFlightStart(flightStart, target: target)
         let progress = Self.clamp(age / CitationChipTiming.flight)
         let eased = CGFloat(CitationChipTiming.flightCurve.value(at: progress))
         let center = CGPoint(x: start.x + (target.x - start.x) * eased, y: start.y + (target.y - start.y) * eased)
@@ -303,6 +308,18 @@ struct StreamRevealRenderer: TextRenderer {
             Image(uiImage: art.icon),
             in: CGRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
         )
+    }
+
+    /// A take-off point far away (off screen after scrolling, or many lines up) would streak across the
+    /// text, so the flight starts no farther than `CitationChipTiming.maxDistance` along the same line.
+    static func clampedFlightStart(_ start: CGPoint?, target: CGPoint) -> CGPoint {
+        guard let start else { return CGPoint(x: target.x, y: target.y - 28) }
+        let dx = start.x - target.x
+        let dy = start.y - target.y
+        let distance = (dx * dx + dy * dy).squareRoot()
+        guard distance > CitationChipTiming.maxDistance else { return start }
+        let scale = CitationChipTiming.maxDistance / distance
+        return CGPoint(x: target.x + dx * scale, y: target.y + dy * scale)
     }
 
     static func clamp(_ value: Double) -> Double { min(1, max(0, value)) }

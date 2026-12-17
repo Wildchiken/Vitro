@@ -48,6 +48,8 @@ struct MarkdownView: View {
     @State private var streamEngine = IncrementalMarkdownEngine()
     /// Paces the reveal across all paragraphs of this reply, so later ones wait for earlier ones.
     @State private var pacer = StreamPacer()
+    /// A reply that also needs to know when its text has finished appearing shares its own pacer.
+    @Environment(\.streamPacer) private var inheritedPacer
 
     init(
         _ markdown: String,
@@ -76,7 +78,7 @@ struct MarkdownView: View {
             sources: sources,
             scrollMessageId: scrollMessageId
         )
-        .environment(\.streamPacer, pacer)
+        .environment(\.streamPacer, inheritedPacer ?? pacer)
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == "citation", let index = Int(url.host ?? "") {
                 if let source = sources.first(where: { $0.index == index }) {

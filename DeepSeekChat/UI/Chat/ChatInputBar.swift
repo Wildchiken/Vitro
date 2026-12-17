@@ -359,6 +359,8 @@ struct ChatInputBar: View {
                 Text(tr("voiceInputTimer", ["seconds": String(voice.elapsedSeconds)]))
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(Color.secondaryText)
+                    .contentTransition(.numericText(value: Double(voice.elapsedSeconds)))
+                    .animation(reduceMotion ? nil : DSMotion.indicatorSpring, value: voice.elapsedSeconds)
                     .fixedSize()
             }
             .frame(minHeight: 40)
