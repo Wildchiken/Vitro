@@ -225,7 +225,8 @@ struct PreviewDeepSeekClient: DeepSeekClientProtocol, Sendable {
         ("Autumn colour in the hills usually peaks a week or two before the city centre.", 0),
         (" Higher valleys cool faster at night, so the maples there turn first. In town, the best week tends to fall in late November, and the famous gardens get very busy on weekends.", 1),
         ("\n\n如果想避开人流，可以选工作日的清晨出发。山里的寺庙七点左右就开门，光线也更柔和。住宿最好提前两周预订，旺季的周末房价会明显上涨。", 2),
-        ("\n\n- Bring a **light jacket**: mornings are cold, afternoons are mild. Search `koyo forecast` on [the weather service](https://www.jma.go.jp/) a week ahead.\n- 夜间点灯活动一般持续到**十二月初**，开放时间以官方公告为准。", 1)
+        ("\n\n- Bring a **light jacket**: mornings are cold, afternoons are mild. Search `koyo forecast` on [the weather service](https://www.jma.go.jp/) a week ahead.\n- 夜间点灯活动一般持续到**十二月初**，开放时间以官方公告为准。", 1),
+        ("\n\n```swift\nstruct LeafForecast {\n    let city: String\n    let peak: DateComponents\n\n    func isPeak(on day: Date) -> Bool {\n        let calendar = Calendar.current\n        return calendar.date(day, matchesComponents: peak)\n    }\n}\n```", nil)
     ]
 
     static let streamDemoSources: [WebSearchResult] = [

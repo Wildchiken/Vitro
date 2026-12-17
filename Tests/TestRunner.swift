@@ -38,6 +38,9 @@ struct DeepSeekChatTestRunner {
             try testBranchSwitchDirection()
             print("[PASS] Branch switch direction: forward, back, not a switch")
 
+            try testCodeLines()
+            print("[PASS] Code lines: split for line-by-line reveal")
+
             try await MainActor.run {
                 try testStreamRedrawInterval()
             }

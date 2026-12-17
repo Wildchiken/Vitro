@@ -50,3 +50,9 @@ func testBranchSwitchDirection() throws {
     try checkEqual(Branches.switchDirection(from: ["u", "b"], to: ["u", "a1"], versions: versions), nil,
                    "Only siblings count")
 }
+
+func testCodeLines() throws {
+    let lines = MarkdownHighlighter.lines(of: AttributedString("let a = 1\n\nlet b = 2\n"))
+    try checkEqual(lines.map { String($0.characters) }, ["let a = 1", "", "let b = 2", ""])
+    try checkEqual(MarkdownHighlighter.lines(of: AttributedString("")).count, 1)
+}

@@ -20,6 +20,9 @@ struct CodeBlockView: View {
     @State private var copied = false
     @State private var copyTrigger = 0
     @State private var copyTask: Task<Void, Never>?
+    /// When each line arrived, while the block streams; nil once every line has settled (drawn plainly).
+    @State private var lineBirths: CodeLineBirths?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let codePadding: CGFloat = 13
 
@@ -135,8 +138,61 @@ struct CodeBlockView: View {
     }
 
     private var codeText: some View {
-        highlightedCode(size: codeFontSize)
-            .textSelection(.enabled)
+        Group {
+            // Selectable text is drawn without the custom renderer, so lines become selectable once settled,
+            // like streaming prose.
+            if let lineBirths {
+                revealingCode(lineBirths)
+            } else {
+                highlightedCode(size: codeFontSize)
+                    .textSelection(.enabled)
+            }
+        }
+        .onChange(of: isStreaming, initial: true) { _, streaming in
+            if streaming && !reduceMotion && lineBirths == nil { lineBirths = CodeLineBirths() }
+        }
+        .onChange(of: lineCount, initial: true) { _, count in
+            lineBirths?.arrive(count, at: Date.timeIntervalSinceReferenceDate)
+        }
+        .task(id: isStreaming) {
+            // Finished: once the last line has faded in, draw the block as plain text again.
+            guard !isStreaming, let lineBirths else { return }
+            let wait = lineBirths.settledAt - Date.timeIntervalSinceReferenceDate
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if !Task.isCancelled && !isStreaming { self.lineBirths = nil }
+        }
+    }
+
+    private var lineCount: Int {
+        code.reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+    }
+
+    /// Streaming code: each line fades and rises into place when it arrives, lines that arrive together a
+    /// moment apart. Lines are tagged by number so the renderer can find them, also when wrapped.
+    private func revealingCode(_ births: CodeLineBirths) -> some View {
+        let text = MarkdownHighlighter.highlight(Self.normalizeIndentation(code), language: language, isDark: colorScheme == .dark)
+        let lines = MarkdownHighlighter.lines(of: text)
+        let pieceSize = 80
+        let pieces = stride(from: 0, to: lines.count, by: pieceSize).map { start in
+            (start, Array(lines[start..<min(lines.count, start + pieceSize)]))
+        }
+        let settled = Date.timeIntervalSinceReferenceDate > births.settledAt && births.times.count >= lines.count
+        return TimelineView(.animation(paused: settled)) { context in
+            let now = context.date.timeIntervalSinceReferenceDate
+            VStack(alignment: .leading, spacing: Self.codeLineSpacing) {
+                ForEach(pieces, id: \.0) { start, piece in
+                    piece.enumerated().reduce(Text("")) { text, item in
+                        let line = Text(item.element).customAttribute(CodeLineAttribute(index: start + item.offset))
+                        return item.offset == 0 ? text + line : text + Text("\n") + line
+                    }
+                    .textRenderer(CodeLineRevealRenderer(births: births.times, now: now))
+                }
+            }
+        }
+        .font(.system(size: codeFontSize, design: .monospaced))
+        .lineSpacing(Self.codeLineSpacing)
+        .padding(Self.codePadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func highlightedCode(size: CGFloat, columns: Int? = nil) -> some View {
@@ -267,5 +323,58 @@ struct CodeBlockView: View {
                 .background(active ? Color.chatBackground : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Line-by-line reveal
+
+/// When each line of a streaming code block arrived. Lines that arrive in one delta get births a moment apart.
+struct CodeLineBirths: Equatable {
+    static let fadeIn: Double = 0.3
+    static let stagger: Double = 0.035
+    /// Lines arriving together are spread over at most this long, so a large paste does not trickle in.
+    static let maxSpread: Double = 0.4
+
+    private(set) var times: [Double] = []
+
+    var settledAt: Double { (times.last ?? 0) + Self.fadeIn }
+
+    mutating func arrive(_ count: Int, at now: Double) {
+        guard count > times.count else { return }
+        let fresh = count - times.count
+        let step = min(Self.stagger, Self.maxSpread / Double(fresh))
+        let start = max(now, (times.last ?? -.infinity) + step)
+        for offset in 0..<fresh { times.append(start + Double(offset) * step) }
+    }
+}
+
+/// Marks which source line a run of code belongs to.
+struct CodeLineAttribute: TextAttribute {
+    var index: Int
+}
+
+/// Fades each code line in from 4 pt below as its birth passes; lines not yet born stay hidden.
+struct CodeLineRevealRenderer: TextRenderer {
+    var births: [Double]
+    var now: Double
+
+    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+        for line in layout {
+            guard let index = line.first?[CodeLineAttribute.self]?.index else {
+                ctx.draw(line)
+                continue
+            }
+            let progress = index < births.count ? min(1, max(0, (now - births[index]) / CodeLineBirths.fadeIn)) : 0
+            if progress >= 1 {
+                ctx.draw(line)
+                continue
+            }
+            guard progress > 0 else { continue }
+            let eased = 1 - pow(1 - progress, 3)
+            var layer = ctx
+            layer.opacity = eased
+            layer.translateBy(x: 0, y: (1 - eased) * 4)
+            layer.draw(line)
+        }
     }
 }
