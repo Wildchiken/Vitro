@@ -35,3 +35,18 @@ func testReadAlong() throws {
     try checkEqual(detector.pauses.count, 1)
     try check(abs(detector.pauses[0] - 0.75) < 0.03, "Pause middle near 0.75 s, got \(detector.pauses[0])")
 }
+
+func testBranchSwitchDirection() throws {
+    let versions = [
+        "a1": MessageVersions(ids: ["a1", "a2", "a3"], index: 0),
+        "a2": MessageVersions(ids: ["a1", "a2", "a3"], index: 1),
+        "a3": MessageVersions(ids: ["a1", "a2", "a3"], index: 2),
+    ]
+    try checkEqual(Branches.switchDirection(from: ["u", "a1", "u2"], to: ["u", "a2"], versions: versions), 1)
+    try checkEqual(Branches.switchDirection(from: ["u", "a3"], to: ["u", "a1", "x"], versions: versions), -1)
+    try checkEqual(Branches.switchDirection(from: ["u", "a1"], to: ["u", "a1", "u2"], versions: versions), nil,
+                   "A new message is not a switch")
+    try checkEqual(Branches.switchDirection(from: [], to: ["u"], versions: versions), nil)
+    try checkEqual(Branches.switchDirection(from: ["u", "b"], to: ["u", "a1"], versions: versions), nil,
+                   "Only siblings count")
+}

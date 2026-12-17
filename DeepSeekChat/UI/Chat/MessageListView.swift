@@ -36,6 +36,13 @@ struct MessageListView: View {
     @State private var jumpTask: Task<Void, Never>?
     @State private var builtRows = BuiltRows()
     @State private var heights = BlockHeights()
+    @State private var shownPath = ShownPath()
+
+    /// The path as last drawn, so the next draw can tell a version switch and which way it went.
+    /// A plain class: remembering it must not redraw the list.
+    private final class ShownPath {
+        var ids: [String] = []
+    }
 
     /// Rows the stack has built. A plain class: tracking them must not redraw the list.
     private final class BuiltRows {
@@ -60,12 +67,18 @@ struct MessageListView: View {
         let tailSpacerHeight = anchoredUserMessageId != nil
             ? max(0, viewportHeight - anchoredUserHeight - anchoredReplyHeight - 56)
             : 0
+        let pathIds = path.map(\.id)
+        let switchDirection = Branches.switchDirection(from: shownPath.ids, to: pathIds, versions: versions)
         let messageTransition: AnyTransition = reduceMotion
             ? .opacity
             : .asymmetric(
                 insertion: .opacity.combined(with: .offset(y: 12)),
                 removal: .opacity
             )
+        // Switching versions: the list's own animation is off for the change, so the old branch goes at once
+        // (left to fade, it was drawn where it stood, over the new one), and the new branch's rows slide in
+        // themselves from the side of the arrow that was tapped.
+        let switchSlide: CGFloat? = reduceMotion ? nil : switchDirection.map { CGFloat($0) * 40 }
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -125,6 +138,7 @@ struct MessageListView: View {
                         }
                         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: highlightedMessageId)
                         .padding(.top, turnTopPadding(at: index, in: path))
+                        .modifier(SlideInOnAppear(from: switchSlide))
                         .transition(messageTransition)
                     }
 
@@ -138,7 +152,10 @@ struct MessageListView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .animation(reduceMotion ? nil : DSMotion.spring, value: MessagePathKey(count: path.count, lastId: lastId))
+                .animation(
+                    reduceMotion || switchDirection != nil ? nil : DSMotion.spring,
+                    value: MessagePathKey(count: path.count, lastId: lastId)
+                )
                 .environment(\.blockHeights, heights)
                 .padding(.horizontal, DSSpacing.lg)
                 // Room between the last reply's buttons and the composer card: they nearly touched.
@@ -240,6 +257,7 @@ struct MessageListView: View {
                     }
                 }
             }
+            .onChange(of: pathIds, initial: true) { _, ids in shownPath.ids = ids }
             .onChange(of: lastId) { oldLastId, newLastId in
                 guard newLastId != lastSeenLastId else { return }
                 lastSeenLastId = newLastId
@@ -442,6 +460,28 @@ struct StreamAutoScrollProbe: View {
             .accessibilityHidden(true)
         .onChange(of: stream.revision) { _, _ in
                 onTick()
+            }
+    }
+}
+
+/// Slides a row in from `from` points to the side when it first appears; nil or 0 shows it in place. The start
+/// is kept from the row's first build, as the list passes it only for the update that switched versions.
+private struct SlideInOnAppear: ViewModifier {
+    @State private var start: CGFloat
+    @State private var settled = false
+
+    init(from: CGFloat?) {
+        _start = State(initialValue: from ?? 0)
+    }
+
+    func body(content: Content) -> some View {
+        let moving = start != 0 && !settled
+        content
+            .offset(x: moving ? start : 0)
+            .opacity(moving ? 0 : 1)
+            .onAppear {
+                guard start != 0, !settled else { return }
+                withAnimation(.easeOut(duration: 0.28)) { settled = true }
             }
     }
 }

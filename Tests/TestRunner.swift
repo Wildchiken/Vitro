@@ -35,6 +35,9 @@ struct DeepSeekChatTestRunner {
             try testReadAlong()
             print("[PASS] Read-along: sentences, Markdown-proof matching, pause-calibrated timeline")
 
+            try testBranchSwitchDirection()
+            print("[PASS] Branch switch direction: forward, back, not a switch")
+
             try await MainActor.run {
                 try testStreamRedrawInterval()
             }
