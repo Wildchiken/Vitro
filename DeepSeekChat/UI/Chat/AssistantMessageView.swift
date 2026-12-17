@@ -15,6 +15,8 @@ struct AssistantMessageView: View, Equatable {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+    /// Where citation favicons take off: the search step's sources, shared with the answer text.
+    @State private var citationFlight = CitationFlightOrigin()
     @State private var showInfo = false
     @State private var isHovering = false
 
@@ -106,6 +108,8 @@ struct AssistantMessageView: View, Equatable {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .coordinateSpace(.named(CitationFlightOrigin.space))
+        .environment(\.citationFlightOrigin, citationFlight)
         .onHover { hovering in
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
                 isHovering = hovering

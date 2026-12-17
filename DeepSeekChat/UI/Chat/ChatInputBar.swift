@@ -396,15 +396,15 @@ struct ChatInputBar: View {
         case let .send(enabled): !enabled
         default: false
         }
-        // Voice, send and recording are brand-filled; stop is ink; transcribing waits in a quiet fill.
+        // Voice, send and recording are brand-filled; stop is an iridescent pearl; transcribing waits in a quiet fill.
         let fill: Color = switch mode {
         case .mic, .send, .voiceRecording: Color.brand
-        case .stop: Color.primaryText
+        case .stop: Color.clear
         case .voiceTranscribing: Color.subtleFill
         }
         let glyph: Color = switch mode {
         case .mic, .send, .voiceRecording: Color.white
-        case .stop: Color(uiColor: .systemBackground)
+        case .stop: Color.black.opacity(0.72)
         case .voiceTranscribing: Color.secondaryText
         }
         return Button {
@@ -412,7 +412,7 @@ struct ChatInputBar: View {
         } label: {
             trailingActionLabel(for: mode)
         }
-        .buttonStyle(ComposerCircleButtonStyle(diameter: controlCircleSize, fill: fill, glyph: glyph))
+        .buttonStyle(ComposerCircleButtonStyle(diameter: controlCircleSize, fill: fill, glyph: glyph, pearl: mode == .stop))
         .frame(width: controlHitSize, height: controlHitSize)
         .disabled(isDisabled)
         .animation(reduceMotion ? nil : DSMotion.quickSpring, value: mode)

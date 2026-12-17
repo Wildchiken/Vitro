@@ -323,17 +323,16 @@ enum MarkdownAttributedBuilder {
                 lastWasCitation = false
 
             case let .citation(index):
-                guard sources.contains(where: { $0.index == index }) else { return }
+                guard let source = sources.first(where: { $0.index == index }) else { return }
                 if result.length > 0 {
                     let gap = lastWasCitation ? "\u{2060}\u{00A0}\u{2060}" : "\u{2060}\u{202F}\u{2060}"
                     result.append(NSAttributedString(string: gap, attributes: [.font: baseFont]))
                 }
-                let badge = CitationBadgeCache.shared.badge(index: index, fontSize: fontSize, isDark: isDark)
+                let chip = CitationChipArtist.shared.art(for: source, fontSize: fontSize, isDark: isDark)
                 let attachment = NSTextAttachment()
-                attachment.image = badge.image
-                let yOffset = round((baseFont.capHeight - badge.size.height) / 2) + 1
-                attachment.bounds = CGRect(x: 0, y: yOffset, width: badge.size.width, height: badge.size.height)
-                attachment.accessibilityLabel = "[\(index)]"
+                attachment.image = chip.full
+                attachment.bounds = CGRect(origin: CGPoint(x: 0, y: chip.baselineOffset), size: chip.size)
+                attachment.accessibilityLabel = "[\(index)] \(CitationChipArtist.displayName(for: source))"
                 let attrStr = NSMutableAttributedString(attachment: attachment)
                 if let url = URL(string: "citation://\(index)") {
                     attrStr.addAttribute(.link, value: url, range: NSRange(location: 0, length: attrStr.length))
@@ -389,61 +388,3 @@ enum MarkdownAttributedBuilder {
     }
 }
 
-@MainActor
-private final class CitationBadgeCache {
-    static let shared = CitationBadgeCache()
-
-    private struct Key: Hashable {
-        var index: Int
-        var fontBucket: Int
-        var isDark: Bool
-    }
-
-    struct Entry {
-        var image: UIImage
-        var size: CGSize
-    }
-
-    private var cache: [Key: Entry] = [:]
-
-    func badge(index: Int, fontSize: CGFloat, isDark: Bool) -> Entry {
-        let fontBucket = Int((fontSize * 10).rounded())
-        let key = Key(index: index, fontBucket: fontBucket, isDark: isDark)
-        if let existing = cache[key] { return existing }
-
-        let labelText = "\(index)"
-        let badgeFontSize = max(10, round(fontSize * 0.62))
-        let baseFont = UIFont.systemFont(ofSize: badgeFontSize, weight: .semibold)
-        let roundedDescriptor = baseFont.fontDescriptor.withDesign(.rounded) ?? baseFont.fontDescriptor
-        let font = UIFont(descriptor: roundedDescriptor, size: badgeFontSize)
-        let traits = UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
-        let resolvedTextColor = UIColor(Color.brandText).resolvedColor(with: traits)
-        let resolvedFillColor = UIColor(Color.toggleOnFill).resolvedColor(with: traits)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: resolvedTextColor
-        ]
-        let textSize = (labelText as NSString).size(withAttributes: attrs)
-        let pillHeight = max(14, ceil(textSize.height + 3))
-        let pillWidth = max(pillHeight + 1, ceil(textSize.width + 8))
-        let size = CGSize(width: pillWidth, height: pillHeight)
-
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = false
-        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            let rect = CGRect(origin: .zero, size: size)
-            resolvedFillColor.setFill()
-            UIBezierPath(roundedRect: rect, cornerRadius: pillHeight / 2).fill()
-
-            let drawPoint = CGPoint(
-                x: (size.width - textSize.width) / 2,
-                y: (size.height - textSize.height) / 2
-            )
-            (labelText as NSString).draw(at: drawPoint, withAttributes: attrs)
-        }
-        let entry = Entry(image: image, size: size)
-        if cache.count > 128 { cache.removeAll() }
-        cache[key] = entry
-        return entry
-    }
-}

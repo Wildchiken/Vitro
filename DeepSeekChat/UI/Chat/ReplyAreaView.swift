@@ -251,6 +251,7 @@ private struct SearchStepRow: View {
     var step: SearchStep
     var message: AssistantMessage
     var streaming: Bool
+    @Environment(\.citationFlightOrigin) private var citationFlight
 
     var body: some View {
         let count = step.results.count
@@ -281,8 +282,21 @@ private struct SearchStepRow: View {
                 Text(tr("toolSearchFail"))
             } else if count == 0 {
                 Text(tr(step.kind.isDeepSearch ? "toolSearchNoResult" : "messageSearchNoResult"))
+            } else if step.kind.isImageSearch {
+                Text(tr("imageSearched"))
             } else {
-                Text(tr(step.kind.isImageSearch ? "imageSearched" : "searchCompleted"))
+                HStack(spacing: 6) {
+                    Text(tr("searchCompleted"))
+                    // Citation favicons in the answer fly out from here.
+                    SiteThumbnails(sources: step.results, size: 14)
+                        .onGeometryChange(for: CGPoint.self) { proxy in
+                            let frame = proxy.frame(in: .named(CitationFlightOrigin.space))
+                            return CGPoint(x: frame.midX, y: frame.midY)
+                        } action: { point in
+                            citationFlight?.point = point
+                        }
+                        .onDisappear { citationFlight?.point = nil }
+                }
             }
         }
         .font(.footnote)

@@ -46,6 +46,8 @@ struct MarkdownView: View {
 
     @Environment(\.openURL) private var parentOpenURL
     @State private var streamEngine = IncrementalMarkdownEngine()
+    /// Paces the reveal across all paragraphs of this reply, so later ones wait for earlier ones.
+    @State private var pacer = StreamPacer()
 
     init(
         _ markdown: String,
@@ -74,6 +76,7 @@ struct MarkdownView: View {
             sources: sources,
             scrollMessageId: scrollMessageId
         )
+        .environment(\.streamPacer, pacer)
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == "citation", let index = Int(url.host ?? "") {
                 if let source = sources.first(where: { $0.index == index }) {
@@ -197,18 +200,21 @@ struct StreamingBlockRevealModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
+    /// One structure whether or not the block animates: switching between two branches when a block stops
+    /// being the last one would rebuild its views and cut short the text still being revealed in it.
     func body(content: Content) -> some View {
-        if animateOnAppear && !reduceMotion {
-            content
-                .opacity(appeared ? 1 : 0)
-                .offset(y: appeared ? 0 : 6)
-                .onAppear {
-                    guard !appeared else { return }
+        let hidden = animateOnAppear && !reduceMotion && !appeared
+        content
+            .opacity(hidden ? 0 : 1)
+            .offset(y: hidden ? 6 : 0)
+            .onAppear {
+                guard !appeared else { return }
+                if animateOnAppear && !reduceMotion {
                     withAnimation(DSMotion.quickSpring) { appeared = true }
+                } else {
+                    appeared = true
                 }
-        } else {
-            content
-        }
+            }
     }
 }
 

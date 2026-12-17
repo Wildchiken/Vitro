@@ -103,7 +103,6 @@ enum DSLayout {
 enum DSMotion {
     static let spring = Animation.spring(response: 0.34, dampingFraction: 0.84)
     static let quickSpring = Animation.spring(response: 0.28, dampingFraction: 0.88)
-    static let streamReveal = Animation.easeOut(duration: 0.22)
 }
 
 // MARK: - Spatial Layer Surfaces (Apple iOS 26 Liquid Glass vs Elevated Content)

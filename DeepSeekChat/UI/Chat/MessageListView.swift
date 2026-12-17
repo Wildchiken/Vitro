@@ -82,25 +82,16 @@ struct MessageListView: View {
                                 )
                                 .equatable()
                             case let .assistant(reply):
-                                if reply.id == lastId, let activeStream, activeStream.messageId == reply.id {
-                                    StreamingAssistantRow(
-                                        sessionId: session.id,
-                                        stream: activeStream,
-                                        isLast: true,
-                                        busy: streaming,
-                                        versions: versions[reply.id]
-                                    )
-                                } else {
-                                    AssistantMessageView(
-                                        sessionId: session.id,
-                                        message: reply,
-                                        isLast: reply.id == lastId,
-                                        streaming: streaming && reply.id == lastId,
-                                        busy: streaming,
-                                        versions: versions[reply.id]
-                                    )
-                                    .equatable()
-                                }
+                                AssistantRow(
+                                    sessionId: session.id,
+                                    reply: reply,
+                                    live: reply.id == lastId && activeStream?.messageId == reply.id ? activeStream : nil,
+                                    isLast: reply.id == lastId,
+                                    streaming: streaming && reply.id == lastId,
+                                    busy: streaming,
+                                    versions: versions[reply.id]
+                                )
+                                .equatable()
                             }
                         }
                         .environment(\.findHighlight, findMark?.messageId == message.id ? findMark?.term : nil)
@@ -410,20 +401,30 @@ struct MessagePathKey: Equatable {
     var lastId: String?
 }
 
-/// Isolated streaming leaf row so 60ms deltas never invalidate historical message rows.
-struct StreamingAssistantRow: View {
+/// One row for a reply, live or stored. Keeping a single view across the end of a stream lets text that is
+/// still fading in finish instead of snapping. Reading `live.reply` here keeps 60ms deltas in this leaf,
+/// so they never invalidate historical message rows.
+struct AssistantRow: View, Equatable {
     var sessionId: String
-    var stream: ActiveStreamState
+    var reply: AssistantMessage
+    var live: ActiveStreamState?
     var isLast: Bool
+    var streaming: Bool
     var busy: Bool
     var versions: MessageVersions?
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.reply == rhs.reply && lhs.live === rhs.live && lhs.isLast == rhs.isLast
+            && lhs.streaming == rhs.streaming && lhs.busy == rhs.busy && lhs.versions == rhs.versions
+            && lhs.sessionId == rhs.sessionId
+    }
 
     var body: some View {
         AssistantMessageView(
             sessionId: sessionId,
-            message: stream.reply,
+            message: live?.reply ?? reply,
             isLast: isLast,
-            streaming: true,
+            streaming: live != nil || streaming,
             busy: busy,
             versions: versions
         )

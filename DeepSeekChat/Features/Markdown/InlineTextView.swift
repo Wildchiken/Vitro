@@ -3,76 +3,6 @@ import UIKit
 
 // MARK: - Inline Text + Inline Math + Citations
 
-struct CitationPillAttribute: TextAttribute {}
-
-/// Renders soft-blue citation capsules and gently reveals newly streamed trailing glyphs.
-struct MarkdownTextRenderer: TextRenderer, Animatable {
-    var fill: Color
-    var stableGlyphCount: Int
-    var totalGlyphCount: Int
-    var revealProgress: Double
-
-    var animatableData: Double {
-        get { revealProgress }
-        set { revealProgress = newValue }
-    }
-
-    var displayPadding: EdgeInsets {
-        EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4)
-    }
-
-    func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
-        var cursor = 0
-        let span = max(1, totalGlyphCount - stableGlyphCount)
-        let shouldReveal = stableGlyphCount != .max && revealProgress < 0.999
-
-        for line in layout {
-            for run in line {
-                let runCount = run.count
-                if run[CitationPillAttribute.self] != nil {
-                    let bounds = run.typographicBounds.rect
-                    let pillHeight = max(12, bounds.height - 0.5)
-                    let pillWidth = max(bounds.width + 6, pillHeight + 1)
-                    let pillRect = CGRect(
-                        x: bounds.midX - pillWidth / 2,
-                        y: bounds.midY - pillHeight / 2,
-                        width: pillWidth,
-                        height: pillHeight
-                    )
-                    let path = Path(roundedRect: pillRect, cornerRadius: pillHeight / 2)
-                    if shouldReveal && cursor >= stableGlyphCount {
-                        let local = Double(cursor - stableGlyphCount) / Double(span)
-                        let alpha = min(1, max(0, revealProgress * 1.45 - local * 0.45))
-                        var copy = ctx
-                        copy.opacity = alpha
-                        copy.fill(path, with: .color(fill))
-                    } else {
-                        ctx.fill(path, with: .color(fill))
-                    }
-                }
-
-                if !shouldReveal || cursor + runCount <= stableGlyphCount {
-                    ctx.draw(run)
-                } else {
-                    let split = max(0, stableGlyphCount - cursor)
-                    if split > 0 {
-                        ctx.draw(run[0..<split])
-                    }
-                    for index in split..<runCount {
-                        let glyphIndex = cursor + index
-                        let local = Double(glyphIndex - stableGlyphCount) / Double(span)
-                        let alpha = min(1, max(0, revealProgress * 1.45 - local * 0.45))
-                        var copy = ctx
-                        copy.opacity = alpha
-                        copy.draw(run[index])
-                    }
-                }
-                cursor += runCount
-            }
-        }
-    }
-}
-
 struct InlineTextView: View {
     var nodes: [MarkdownInline]
     var fontSize: CGFloat
@@ -88,10 +18,16 @@ struct InlineTextView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.markdownImageExport) private var imageExport
     @Environment(\.findHighlight) private var findHighlight
+    @Environment(\.streamPacer) private var sharedPacer
     @State private var renderedMath: [MathRenderKey: MathSnapshot] = [:]
-    @State private var stableGlyphCount: Int
-    @State private var trackedGlyphTotal: Int
-    @State private var revealProgress: Double
+    /// Created while streaming: this text is revealed unit by unit until its last sentence settles.
+    @State private var reveals: Bool
+    @State private var revealFinished = false
+    @State private var schedule = RevealSchedule()
+    @State private var localPacer = StreamPacer()
+    @Environment(\.citationFlightOrigin) private var flightOrigin
+    /// This view's top-left in the reply's coordinate space, to aim citation flights.
+    @State private var originInReply: CGPoint?
 
     init(
         nodes: [MarkdownInline],
@@ -111,44 +47,10 @@ struct InlineTextView: View {
         self.isStreaming = isStreaming
         self.allowNativeSelection = allowNativeSelection
         self.padsInlineCode = padsInlineCode
-        let estimate = Self.estimateGlyphCount(nodes, sources: sources)
-        _stableGlyphCount = State(initialValue: isStreaming ? 0 : .max)
-        _trackedGlyphTotal = State(initialValue: estimate)
-        _revealProgress = State(initialValue: isStreaming ? 0 : 1)
+        _reveals = State(initialValue: isStreaming)
     }
 
     private var isDark: Bool { colorScheme == .dark }
-
-    private var estimatedGlyphCount: Int {
-        Self.estimateGlyphCount(nodes, sources: sources)
-    }
-
-    private static func estimateGlyphCount(_ list: [MarkdownInline], sources: [Source]) -> Int {
-        var total = 0
-        for node in list {
-            switch node {
-            case let .text(str):
-                total += str.count
-            case .softBreak, .hardBreak:
-                total += 1
-            case let .code(code):
-                total += code.count + 2
-            case let .emphasis(children), let .strong(children), let .strikethrough(children):
-                total += estimateGlyphCount(children, sources: sources)
-            case let .link(_, _, children):
-                total += estimateGlyphCount(children, sources: sources)
-            case let .image(_, alt):
-                total += alt.count
-            case let .math(tex):
-                total += max(1, min(tex.count, 4))
-            case let .citation(index):
-                if sources.contains(where: { $0.index == index }) {
-                    total += String(index).count + 3
-                }
-            }
-        }
-        return total
-    }
 
     private var mathKeys: [MathRenderKey] {
         var keys: [MathRenderKey] = []
@@ -172,9 +74,32 @@ struct InlineTextView: View {
         }
     }
 
+    /// Sources cited in this paragraph, whose favicons the chips show.
+    private var citedSources: [Source] {
+        var indexes: [Int] = []
+        func collect(_ list: [MarkdownInline]) {
+            for node in list {
+                switch node {
+                case let .citation(index):
+                    if !indexes.contains(index) { indexes.append(index) }
+                case let .emphasis(children), let .strong(children), let .strikethrough(children):
+                    collect(children)
+                case let .link(_, _, children):
+                    collect(children)
+                default:
+                    break
+                }
+            }
+        }
+        collect(nodes)
+        return indexes.compactMap { index in sources.first { $0.index == index } }
+    }
+
     private var renderSignature: Int {
         var hasher = Hasher()
         hasher.combine(nodes)
+        // A favicon that arrives later redraws its chip.
+        for source in citedSources { hasher.combine(FaviconCache.shared.image(for: source) != nil) }
         hasher.combine(Int((fontSize * 10).rounded()))
         hasher.combine(style)
         hasher.combine(isDark)
@@ -192,6 +117,8 @@ struct InlineTextView: View {
         Group {
             if let imageExport {
                 StillAttributedText(attributedText: stillText(for: imageExport))
+            } else if revealing {
+                revealText()
             } else if !isStreaming && allowNativeSelection {
                 SelectableAttributedText(
                     attributedText: FindHighlight.marked(findHighlight, MarkdownAttributedBuilder.build(
@@ -207,45 +134,12 @@ struct InlineTextView: View {
                     fillAvailableWidth: true
                 )
             } else {
-                buildText()
+                buildText(reveal: false).text
                     .lineSpacing(style.lineSpacing)
-                    .textRenderer(MarkdownTextRenderer(
-                        fill: Color.toggleOnFill,
-                        stableGlyphCount: reduceMotion || !isStreaming ? .max : stableGlyphCount,
-                        totalGlyphCount: max(trackedGlyphTotal, 1),
-                        revealProgress: reduceMotion || !isStreaming ? 1 : revealProgress
-                    ))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .onAppear {
-            if isStreaming && !reduceMotion && revealProgress < 1 {
-                withAnimation(DSMotion.streamReveal) { revealProgress = 1 }
-            }
-        }
-            .onChange(of: estimatedGlyphCount) { oldCount, newCount in
-                guard isStreaming, !reduceMotion else {
-                    stableGlyphCount = .max
-                    trackedGlyphTotal = newCount
-                    revealProgress = 1
-                    return
-                }
-                if newCount > oldCount {
-                    stableGlyphCount = max(0, oldCount)
-                    trackedGlyphTotal = newCount
-                    revealProgress = 0
-                    withAnimation(DSMotion.streamReveal) { revealProgress = 1 }
-                } else {
-                    trackedGlyphTotal = newCount
-                }
-            }
-            .onChange(of: isStreaming) { _, streaming in
-                if !streaming {
-                    stableGlyphCount = .max
-                    revealProgress = 1
-                }
-            }
             .task(id: mathKeys) {
                 var seen = Set<MathRenderKey>()
                 var missing: [MathRenderKey] = []
@@ -264,6 +158,12 @@ struct InlineTextView: View {
                     if let snap = await MathSnapshotStore.shared.renderSnapshot(for: key), !Task.isCancelled {
                         renderedMath[key] = snap
                     }
+                }
+            }
+            .task(id: citedSources.map(\.url)) {
+                for source in citedSources {
+                    if Task.isCancelled { break }
+                    await FaviconCache.shared.load(for: source)
                 }
             }
     }
@@ -289,10 +189,16 @@ struct InlineTextView: View {
         return text
     }
 
-    private func buildText() -> Text {
+    /// The paragraph as one `Text`. With `reveal`, every word (or pair of CJK characters), inline code,
+    /// formula and citation is its own run tagged with its unit index, for `StreamRevealRenderer`.
+    private func buildText(reveal: Bool) -> (text: Text, units: [RevealUnit], chips: [Int: CitationChipArt]) {
         var segments: [Text] = []
         var buffer = AttributedString()
         var lastWasCitation = false
+        var units: [RevealUnit] = []
+        var chips: [Int: CitationChipArt] = [:]
+        /// Last character of text emitted so far, so a citation right after a full stop closes the sentence.
+        var lastTextCharacter: Character?
 
         func flushAttributed() {
             if !buffer.characters.isEmpty {
@@ -300,6 +206,25 @@ struct InlineTextView: View {
                 segments.append(Text(buffer))
                 buffer = AttributedString()
             }
+        }
+
+        /// Adds a part as its own reveal unit.
+        func emit(_ part: Text, _ unit: RevealUnit) {
+            flushAttributed()
+            segments.append(part.customAttribute(RevealUnitAttribute(index: units.count)))
+            units.append(unit)
+        }
+
+        func appendText(_ str: String, italic: Bool, bold: Bool, strike: Bool, linkURL: URL?) {
+            guard reveal else {
+                buffer.append(styledString(str, italic: italic, bold: bold, strike: strike, linkURL: linkURL))
+                return
+            }
+            for piece in RevealSegmenter.units(str) {
+                let part = styledString(String(piece), italic: italic, bold: bold, strike: strike, linkURL: linkURL)
+                emit(Text(part), RevealSegmenter.describe(piece))
+            }
+            if let last = str.last(where: { !$0.isWhitespace }) { lastTextCharacter = last }
         }
 
         func append(_ node: MarkdownInline, italic: Bool, bold: Bool, strike: Bool, linkURL: URL?) {
@@ -311,7 +236,7 @@ struct InlineTextView: View {
                     }
                     lastWasCitation = false
                 }
-                buffer.append(styledString(str, italic: italic, bold: bold, strike: strike, linkURL: linkURL))
+                appendText(str, italic: italic, bold: bold, strike: strike, linkURL: linkURL)
                 if !str.isEmpty {
                     lastWasCitation = false
                 }
@@ -330,7 +255,11 @@ struct InlineTextView: View {
                 part.foregroundColor = style.textColor
                 part.backgroundColor = Color.inlineCodeFill
                 if let linkURL { part.link = linkURL }
-                buffer.append(part)
+                if reveal {
+                    emit(Text(part), RevealUnit(characters: code.count, endsSentence: false, isComplete: true))
+                } else {
+                    buffer.append(part)
+                }
                 lastWasCitation = false
             case let .emphasis(children):
                 children.forEach { append($0, italic: true, bold: bold, strike: strike, linkURL: linkURL) }
@@ -349,7 +278,7 @@ struct InlineTextView: View {
                         }
                         lastWasCitation = false
                     }
-                    buffer.append(styledString(alt, italic: italic, bold: bold, strike: strike, linkURL: linkURL))
+                    appendText(alt, italic: italic, bold: bold, strike: strike, linkURL: linkURL)
                     lastWasCitation = false
                 }
             case let .math(tex):
@@ -362,30 +291,46 @@ struct InlineTextView: View {
                     var part = AttributedString(tex)
                     part.font = .system(size: max(11, fontSize * 0.875), design: .monospaced)
                     part.foregroundColor = style.textColor
-                    buffer.append(part)
+                    if reveal {
+                        emit(Text(part), RevealUnit(characters: tex.count, endsSentence: false, isComplete: true))
+                    } else {
+                        buffer.append(part)
+                    }
                 } else {
                     let snap = renderedMath[key]
                         ?? MathSnapshotStore.shared.cachedSnapshot(for: key)
                         ?? MathSnapshotStore.placeholderSnapshot(for: key)
-                    flushAttributed()
-                    segments.append(Text(Image(uiImage: snap.image)).baselineOffset(snap.baselineOffset))
+                    let image = Text(Image(uiImage: snap.image)).baselineOffset(snap.baselineOffset)
+                    if reveal {
+                        emit(image, RevealUnit(characters: 4, endsSentence: false, isComplete: true))
+                    } else {
+                        flushAttributed()
+                        segments.append(image)
+                    }
                 }
                 lastWasCitation = false
             case let .citation(index):
                 // Unknown citation indices render nothing.
-                guard sources.contains(where: { $0.index == index }) else { return }
+                guard let source = sources.first(where: { $0.index == index }) else { return }
                 flushAttributed()
                 // Clear non-breaking visual breathing room after text or inline math so capsules never collide or strand on a new line.
                 if !segments.isEmpty {
                     let gap = lastWasCitation ? "\u{2060}\u{00A0}\u{2060}" : "\u{2060}\u{202F}\u{2060}"
                     segments.append(Text(gap))
                 }
-                var badge = AttributedString("\(index)")
-                badge.font = .system(size: max(10, round(fontSize * 0.62)), weight: .semibold, design: .rounded)
-                badge.foregroundColor = Color.brandText
-                badge.baselineOffset = 2
-                badge.link = URL(string: "citation://\(index)")
-                segments.append(Text(badge).customAttribute(CitationPillAttribute()))
+                let art = CitationChipArtist.shared.art(for: source, fontSize: fontSize, isDark: isDark)
+                chips[index] = art
+                let chip = Text(Image(uiImage: art.full))
+                    .baselineOffset(art.baselineOffset)
+                    .customAttribute(CitationChipAttribute(index: index))
+                if reveal {
+                    let closes = lastWasCitation || lastTextCharacter.map { ".。！？!?…".contains($0) } == true
+                    emit(chip, RevealUnit(
+                        characters: 1, endsSentence: closes, isComplete: true, lifetime: CitationChipTiming.total
+                    ))
+                } else {
+                    segments.append(chip)
+                }
                 segments.append(Text("\u{2060}"))
                 lastWasCitation = true
             }
@@ -396,10 +341,73 @@ struct InlineTextView: View {
         }
         flushAttributed()
 
-        if segments.isEmpty { return Text("") }
-        return segments.dropFirst().reduce(segments[0]) { acc, part in
+        if segments.isEmpty { return (Text(""), units, chips) }
+        let text = segments.dropFirst().reduce(segments[0]) { acc, part in
             Text("\(acc)\(part)")
         }
+        return (text, units, chips)
+    }
+
+    // MARK: Streaming reveal
+
+    private var revealing: Bool {
+        reveals && !revealFinished && !reduceMotion
+    }
+
+    @ViewBuilder
+    private func revealText() -> some View {
+        let built = buildText(reveal: true)
+        let clocks = schedule.clocks
+        let tinted = style != .thinking
+        let palette = StreamRevealRenderer.palette(isDark: isDark)
+        let flightStart = citationFlightStart(hasChips: !built.chips.isEmpty)
+        TimelineView(.animation) { context in
+            built.text
+                .lineSpacing(style.lineSpacing)
+                .textRenderer(StreamRevealRenderer(
+                    clocks: clocks,
+                    now: context.date.timeIntervalSinceReferenceDate,
+                    tinted: tinted,
+                    palette: palette,
+                    chips: built.chips,
+                    flightStart: flightStart
+                ))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onGeometryChange(for: CGPoint.self) { proxy in
+            proxy.frame(in: .named(CitationFlightOrigin.space)).origin
+        } action: { origin in
+            originInReply = origin
+        }
+        .onChange(of: built.units, initial: true) { _, units in
+            syncReveal(units)
+        }
+        .onChange(of: isStreaming) { _, _ in
+            syncReveal(built.units)
+        }
+        .task(id: isStreaming ? nil : schedule.finishedAt) {
+            // Once the last sentence has settled, hand over to the selectable text view.
+            guard !isStreaming, let end = schedule.finishedAt else { return }
+            let wait = end - Date.timeIntervalSinceReferenceDate
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if !Task.isCancelled { revealFinished = true }
+        }
+    }
+
+    /// Where citation favicons start, in this view's coordinates; nil flies them a short way from just above.
+    private func citationFlightStart(hasChips: Bool) -> CGPoint? {
+        guard hasChips, let flightOrigin, let originInReply else { return nil }
+        let origin = flightOrigin.point ?? CitationFlightOrigin.fallback
+        return CGPoint(x: origin.x - originInReply.x, y: origin.y - originInReply.y)
+    }
+
+    private func syncReveal(_ units: [RevealUnit]) {
+        schedule.sync(
+            units,
+            streaming: isStreaming,
+            pacer: sharedPacer ?? localPacer,
+            now: Date.timeIntervalSinceReferenceDate
+        )
     }
 
     private func styledString(_ text: String, italic: Bool, bold: Bool, strike: Bool, linkURL: URL?) -> AttributedString {
