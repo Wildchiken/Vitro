@@ -322,47 +322,49 @@ struct TactileScaleButtonStyle: ButtonStyle {
 
 // MARK: - Small shared views
 
-/// Smooth editorial text-tone shimmer for active status labels ("正在思考" / "正在搜索").
-struct Shimmer: ViewModifier {
+/// Active status labels ("正在思考" / "正在搜索") in the streaming text's pastel palette, drifting slowly
+/// across the letters: the same "not yet final" look as words still arriving. Reduce Motion keeps them plain.
+struct PastelDrift: ViewModifier {
     var active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase: CGFloat = -1
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var phase: CGFloat = 0
+
+    /// One pass of the palette, in points; it moves by one period per `PastelDrift.period` seconds.
+    static let period: CGFloat = 150
+    static let seconds: Double = 3.2
 
     func body(content: Content) -> some View {
         if active && !reduceMotion {
+            let palette = StreamRevealRenderer.palette(isDark: colorScheme == .dark)
             content
-                .overlay {
+                .overlay(alignment: .leading) {
                     GeometryReader { proxy in
-                        LinearGradient(
-                            colors: [.clear, Color(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.72, darkAlpha: 0.78), .clear],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: max(24, proxy.size.width * 0.55))
-                        .offset(x: phase * proxy.size.width * 1.45)
-                        .blendMode(.sourceAtop)
+                        // Enough whole periods to cover the label at any offset, so the loop has no seam.
+                        let periods = Int((proxy.size.width / Self.period).rounded(.up)) + 1
+                        let colors = Array(repeating: palette, count: periods).flatMap { $0 } + [palette[0]]
+                        LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+                            .frame(width: CGFloat(periods) * Self.period)
+                            .offset(x: -phase * Self.period)
+                            .blendMode(.sourceAtop)
                     }
                     .allowsHitTesting(false)
                 }
                 .compositingGroup()
-                .onAppear {
-                    phase = -1
-                    withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { phase = 1 }
-                }
-                .onChange(of: active) { _, isActive in
-                    if isActive {
-                        phase = -1
-                        withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { phase = 1 }
-                    }
-                }
+                .onAppear(perform: start)
         } else {
             content
         }
     }
+
+    private func start() {
+        phase = 0
+        withAnimation(.linear(duration: Self.seconds).repeatForever(autoreverses: false)) { phase = 1 }
+    }
 }
 
 extension View {
-    func shimmering(_ active: Bool) -> some View { modifier(Shimmer(active: active)) }
+    func pastelDrift(_ active: Bool) -> some View { modifier(PastelDrift(active: active)) }
 }
 
 /// Lightweight in-memory favicon cache resolving explicit `siteIcon` or `/favicon.ico`.

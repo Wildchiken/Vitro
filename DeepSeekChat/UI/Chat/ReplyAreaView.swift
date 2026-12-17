@@ -70,7 +70,7 @@ struct ReplyAreaView: View {
         Text(title)
             .font(DSFont.meta)
             .foregroundStyle(Color.secondaryText)
-            .shimmering(active)
+            .pastelDrift(active)
     }
 
     private var steps: some View {
@@ -236,7 +236,7 @@ private struct StepRow: View {
                 Text(tr("readingLink"))
                     .font(.footnote)
                     .foregroundStyle(Color.secondaryText)
-                    .shimmering(true)
+                    .pastelDrift(true)
                 FlowLayout(spacing: 10) {
                     ForEach(links) { PageChip(page: $0) }
                 }
@@ -260,7 +260,7 @@ private struct SearchStepRow: View {
             if step.status == .wip {
                 if step.queries.isEmpty {
                     Text(tr(step.kind.isImageSearch ? "imageSearching" : "messageSearching"))
-                        .shimmering(true)
+                        .pastelDrift(true)
                 } else {
                     TimelineView(.periodic(from: .now, by: 2)) { context in
                         let index = Int(context.date.timeIntervalSinceReferenceDate / 2) % step.queries.count
