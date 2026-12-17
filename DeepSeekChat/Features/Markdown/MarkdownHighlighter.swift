@@ -481,6 +481,23 @@ enum MarkdownHighlighter {
         return result
     }
 
+    /// The lines of highlighted code, without their breaks; a trailing break gives a last empty line.
+    static func lines(of text: AttributedString) -> [AttributedString] {
+        var lines: [AttributedString] = []
+        var start = text.startIndex
+        var index = text.startIndex
+        while index < text.endIndex {
+            let next = text.characters.index(after: index)
+            if text.characters[index] == "\n" {
+                lines.append(AttributedString(text[start..<index]))
+                start = next
+            }
+            index = next
+        }
+        lines.append(AttributedString(text[start..<text.endIndex]))
+        return lines
+    }
+
     /// Cuts long code at line breaks into pieces drawn one under the other. A single `Text` taller than the
     /// largest GPU texture (a few hundred lines on a 3x screen) draws nothing at all.
     static func pieces(of text: AttributedString, maxLines: Int = 80, maxLength: Int = 4_000) -> [AttributedString] {

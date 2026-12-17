@@ -23,6 +23,8 @@ struct MessageListView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isAtBottom = true
     @State private var autoFollow = false
+    /// The user scrolled during this reply: don't start following it until they come back to the end.
+    @State private var followHeld = false
     @State private var userDragging = false
     @State private var viewportHeight: CGFloat = 0
     @State private var anchoredUserMessageId: String?
@@ -36,6 +38,13 @@ struct MessageListView: View {
     @State private var jumpTask: Task<Void, Never>?
     @State private var builtRows = BuiltRows()
     @State private var heights = BlockHeights()
+    @State private var shownPath = ShownPath()
+
+    /// The path as last drawn, so the next draw can tell a version switch and which way it went.
+    /// A plain class: remembering it must not redraw the list.
+    private final class ShownPath {
+        var ids: [String] = []
+    }
 
     /// Rows the stack has built. A plain class: tracking them must not redraw the list.
     private final class BuiltRows {
@@ -60,12 +69,18 @@ struct MessageListView: View {
         let tailSpacerHeight = anchoredUserMessageId != nil
             ? max(0, viewportHeight - anchoredUserHeight - anchoredReplyHeight - 56)
             : 0
+        let pathIds = path.map(\.id)
+        let switchDirection = Branches.switchDirection(from: shownPath.ids, to: pathIds, versions: versions)
         let messageTransition: AnyTransition = reduceMotion
             ? .opacity
             : .asymmetric(
                 insertion: .opacity.combined(with: .offset(y: 12)),
                 removal: .opacity
             )
+        // Switching versions: the list's own animation is off for the change, so the old branch goes at once
+        // (left to fade, it was drawn where it stood, over the new one), and the new branch's rows slide in
+        // themselves from the side of the arrow that was tapped.
+        let switchSlide: CGFloat? = reduceMotion ? nil : switchDirection.map { CGFloat($0) * 40 }
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -82,25 +97,16 @@ struct MessageListView: View {
                                 )
                                 .equatable()
                             case let .assistant(reply):
-                                if reply.id == lastId, let activeStream, activeStream.messageId == reply.id {
-                                    StreamingAssistantRow(
-                                        sessionId: session.id,
-                                        stream: activeStream,
-                                        isLast: true,
-                                        busy: streaming,
-                                        versions: versions[reply.id]
-                                    )
-                                } else {
-                                    AssistantMessageView(
-                                        sessionId: session.id,
-                                        message: reply,
-                                        isLast: reply.id == lastId,
-                                        streaming: streaming && reply.id == lastId,
-                                        busy: streaming,
-                                        versions: versions[reply.id]
-                                    )
-                                    .equatable()
-                                }
+                                AssistantRow(
+                                    sessionId: session.id,
+                                    reply: reply,
+                                    live: reply.id == lastId && activeStream?.messageId == reply.id ? activeStream : nil,
+                                    isLast: reply.id == lastId,
+                                    streaming: streaming && reply.id == lastId,
+                                    busy: streaming,
+                                    versions: versions[reply.id]
+                                )
+                                .equatable()
                             }
                         }
                         .environment(\.findHighlight, findMark?.messageId == message.id ? findMark?.term : nil)
@@ -134,6 +140,7 @@ struct MessageListView: View {
                         }
                         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: highlightedMessageId)
                         .padding(.top, turnTopPadding(at: index, in: path))
+                        .modifier(SlideInOnAppear(from: switchSlide))
                         .transition(messageTransition)
                     }
 
@@ -147,7 +154,10 @@ struct MessageListView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .animation(reduceMotion ? nil : DSMotion.spring, value: MessagePathKey(count: path.count, lastId: lastId))
+                .animation(
+                    reduceMotion || switchDirection != nil ? nil : DSMotion.spring,
+                    value: MessagePathKey(count: path.count, lastId: lastId)
+                )
                 .environment(\.blockHeights, heights)
                 .padding(.horizontal, DSSpacing.lg)
                 // Room between the last reply's buttons and the composer card: they nearly touched.
@@ -185,8 +195,13 @@ struct MessageListView: View {
             }
             .onScrollPhaseChange { _, newPhase in
                 userDragging = (newPhase == .interacting || newPhase == .decelerating)
-                if userDragging && autoFollow {
+                if userDragging {
                     autoFollow = false
+                    if streaming { followHeld = true }
+                } else if newPhase == .idle, followHeld, isAtBottom {
+                    // Scrolled back down to the end: follow again.
+                    followHeld = false
+                    autoFollow = streaming
                 }
             }
             .onScrollGeometryChange(for: ScrollObservation.self) { geometry in
@@ -249,6 +264,18 @@ struct MessageListView: View {
                     }
                 }
             }
+            .onChange(of: pathIds, initial: true) { _, ids in shownPath.ids = ids }
+            .onChange(of: streaming) { _, isStreaming in
+                // The action bar staggers in under a finished reply: bring it into view if we were following.
+                guard !isStreaming, autoFollow else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    guard autoFollow, !userDragging else { return }
+                    withAnimation(reduceMotion ? nil : DSMotion.spring) {
+                        proxy.scrollTo("bottom-sentinel", anchor: .bottom)
+                    }
+                }
+            }
             .onChange(of: lastId) { oldLastId, newLastId in
                 guard newLastId != lastSeenLastId else { return }
                 lastSeenLastId = newLastId
@@ -259,6 +286,7 @@ struct MessageListView: View {
                     anchoredUserMessageId = uid
                     anchoredReplyHeight = 0
                     autoFollow = false
+                    followHeld = false
                     Task { @MainActor in
                         await Task.yield()
                         withAnimation(reduceMotion ? nil : DSMotion.spring) {
@@ -285,6 +313,13 @@ struct MessageListView: View {
             .background {
                 if let activeStream {
                     StreamAutoScrollProbe(stream: activeStream) {
+                        // The question sits at the top while the reply grows under it; once the reply has
+                        // filled the room below, keep its newest lines in view.
+                        if !autoFollow, !followHeld, !userDragging,
+                           anchoredUserMessageId != nil, anchoredReplyHeight > 0,
+                           tailSpacerHeight <= 0 || !isAtBottom {
+                            autoFollow = true
+                        }
                         if autoFollow {
                             proxy.scrollTo("bottom-sentinel", anchor: .bottom)
                         }
@@ -296,6 +331,7 @@ struct MessageListView: View {
                 if !isAtBottom && findMark == nil {
                     Button {
                         anchoredUserMessageId = nil
+                        followHeld = false
                         autoFollow = streaming
                         withAnimation(reduceMotion ? nil : DSMotion.spring) {
                             proxy.scrollTo("bottom-sentinel", anchor: .bottom)
@@ -410,20 +446,30 @@ struct MessagePathKey: Equatable {
     var lastId: String?
 }
 
-/// Isolated streaming leaf row so 60ms deltas never invalidate historical message rows.
-struct StreamingAssistantRow: View {
+/// One row for a reply, live or stored. Keeping a single view across the end of a stream lets text that is
+/// still fading in finish instead of snapping. Reading `live.reply` here keeps 60ms deltas in this leaf,
+/// so they never invalidate historical message rows.
+struct AssistantRow: View, Equatable {
     var sessionId: String
-    var stream: ActiveStreamState
+    var reply: AssistantMessage
+    var live: ActiveStreamState?
     var isLast: Bool
+    var streaming: Bool
     var busy: Bool
     var versions: MessageVersions?
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.reply == rhs.reply && lhs.live === rhs.live && lhs.isLast == rhs.isLast
+            && lhs.streaming == rhs.streaming && lhs.busy == rhs.busy && lhs.versions == rhs.versions
+            && lhs.sessionId == rhs.sessionId
+    }
 
     var body: some View {
         AssistantMessageView(
             sessionId: sessionId,
-            message: stream.reply,
+            message: live?.reply ?? reply,
             isLast: isLast,
-            streaming: true,
+            streaming: live != nil || streaming,
             busy: busy,
             versions: versions
         )
@@ -441,6 +487,28 @@ struct StreamAutoScrollProbe: View {
             .accessibilityHidden(true)
         .onChange(of: stream.revision) { _, _ in
                 onTick()
+            }
+    }
+}
+
+/// Slides a row in from `from` points to the side when it first appears; nil or 0 shows it in place. The start
+/// is kept from the row's first build, as the list passes it only for the update that switched versions.
+private struct SlideInOnAppear: ViewModifier {
+    @State private var start: CGFloat
+    @State private var settled = false
+
+    init(from: CGFloat?) {
+        _start = State(initialValue: from ?? 0)
+    }
+
+    func body(content: Content) -> some View {
+        let moving = start != 0 && !settled
+        content
+            .offset(x: moving ? start : 0)
+            .opacity(moving ? 0 : 1)
+            .onAppear {
+                guard start != 0, !settled else { return }
+                withAnimation(.easeOut(duration: 0.28)) { settled = true }
             }
     }
 }

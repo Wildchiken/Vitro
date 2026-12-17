@@ -25,6 +25,16 @@ enum Branches {
         return path
     }
 
+    /// Which way a path moved between sibling versions: +1 to a later version, -1 to an earlier one, nil when
+    /// the first difference is not a version switch (a new message, a regeneration still to arrive, a new chat).
+    static func switchDirection(from old: [String], to new: [String], versions: [String: MessageVersions]) -> Int? {
+        guard let index = zip(old, new).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset,
+              let siblings = versions[new[index]]?.ids,
+              let from = siblings.firstIndex(of: old[index]),
+              let to = siblings.firstIndex(of: new[index]) else { return nil }
+        return to > from ? 1 : -1
+    }
+
     /// Sibling versions for every message (siblings share the same parent).
     static func versions(_ session: Session) -> [String: MessageVersions] {
         var groups: [String: [String]] = [:]

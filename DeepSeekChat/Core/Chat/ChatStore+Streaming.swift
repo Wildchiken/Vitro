@@ -238,6 +238,11 @@ extension ChatStore {
                        buffer.reply.status == .done || (buffer.reply.status == .stopped && !buffer.reply.blocks.isEmpty),
                        let fallback = Self.fallbackTitle(for: request.question) {
                         updateSession(sessionId) { if $0.title.isEmpty { $0.title = fallback } }
+                        // The service gave no title of its own: ask for one, in place of the question's start.
+                        if buffer.reply.status == .done, sessionCache[sessionId]?.title == fallback {
+                            writeTitle(sessionId, question: request.question.content,
+                                       reply: buffer.reply.replyText, provisional: fallback)
+                        }
                     }
                     persist(sessionId)
 
@@ -363,6 +368,42 @@ extension ChatStore {
                 }
                 break
             }
+        }
+    }
+}
+
+extension ChatStore {
+    /// Replaces `provisional` with a title the model writes from the first exchange. Leaves the title alone if
+    /// it has changed meanwhile (renamed by hand), and quietly keeps `provisional` if the request fails.
+    func writeTitle(_ sessionId: String, question: String, reply: String, provisional: String) {
+        guard !question.isEmpty || !reply.isEmpty else { return }
+        let client = client
+        let config = settings.apiConfig
+        let body = CreateMessageRequest(
+            model: resolvedModel(for: sessionId),
+            system: TitleWriter.system,
+            messages: [.userText(TitleWriter.prompt(question: question, reply: reply))],
+            thinking: false,
+            tools: [],
+            title: nil
+        )
+        Task { [weak self] in
+            var text = ""
+            do {
+                for try await event in client.streamMessage(config, body: body) {
+                    if case let .contentBlockDelta(_, .text(piece)) = event {
+                        text += piece
+                        if text.count > 200 { break }
+                    }
+                }
+            } catch {
+                return
+            }
+            guard let self, let title = TitleWriter.cleaned(text), title != provisional,
+                  !self.importingHistory, !self.deleting.contains(sessionId),
+                  self.sessionCache[sessionId]?.title == provisional else { return }
+            self.updateSession(sessionId) { $0.title = title }
+            self.persist(sessionId)
         }
     }
 }

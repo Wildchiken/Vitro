@@ -11,11 +11,13 @@ struct ChatScreen: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appContainer) private var container
     @Environment(\.windowSession) private var windowSession
     @State private var exportedFile: ExportedChatFile?
     @State private var exportTempDir: URL?
     @State private var showFind = false
+    @State private var screenWidth: CGFloat = 0
     @State private var longImageRequest: LongImageRequest?
 #if DEBUG
     @State private var debugRemoteImageRequests = RemoteImageLoader.shared.debugRequestCount
@@ -42,6 +44,7 @@ struct ChatScreen: View {
         let sessionId = activeSessionId
         ZStack {
             Color.chatBackground.ignoresSafeArea()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
 
             // One layout everywhere: the composer stays at the bottom, so it doesn't jump between welcome and chat.
             // The stable ZStack matters: with the bar attached to the `if`/`else` content itself, SwiftUI built a new
@@ -84,22 +87,6 @@ struct ChatScreen: View {
         // The bar paints nothing of its own. A forced background came out grey in dark mode on iOS 26, kept the
         // list's large-title height after a back swipe and covered the conversation.
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        // System title menu: the model (also shown as the subtitle) and the conversation's own actions
-        // (rename, pin, system prompt, export, delete). Keeping them here leaves the trailing side with only
-        // New chat, which long titles can no longer push into the overflow menu.
-        // Attached only when a conversation exists: even an empty title menu draws a chevron, and a new chat
-        // has its own model menu below. On a background view, so the screen is not rebuilt when it appears.
-        .background {
-            if let sessionId {
-                Color.clear
-                    .toolbarTitleMenu {
-                        modelMenuItems(sessionId: sessionId)
-                        Divider()
-                        conversationMenuItems(sessionId: sessionId)
-                    }
-            }
-        }
-        .modifier(ModelSubtitle(text: sessionId == nil ? "" : modelShortName(for: sessionId)))
         .sheet(isPresented: $showFind) {
             if let sessionId, let session = store.session(sessionId) {
                 FindInConversationSheet(session: session, locale: settings.locale) { hit, term in
@@ -147,6 +134,29 @@ struct ChatScreen: View {
             }
 
             if let sessionId {
+                // The title menu: the model (also shown as the subtitle) and the conversation's own actions
+                // (rename, pin, system prompt, export, delete). Keeping them here leaves the trailing side with
+                // only New chat, which long titles can no longer push into the overflow menu. Drawn here rather
+                // than by the system so a newly named conversation can blur its title across.
+                ToolbarItem(placement: .principal) {
+                    Menu {
+                        modelMenuItems(sessionId: sessionId)
+                        Divider()
+                        conversationMenuItems(sessionId: sessionId)
+                    } label: {
+                        SessionTitleLabel(
+                            title: title, subtitle: modelShortName(for: sessionId), reduceMotion: reduceMotion
+                        )
+                        // A fixed width, clear of the buttons on both sides as the system title was (centred, so
+                        // the wider side sets the space). The bar then never resizes the item when the title
+                        // changes, and the label animates inside it.
+                        .frame(width: max(120, screenWidth - 2 * (sizeClass == .regular ? 132 : 76)))
+                    }
+                    .accessibilityLabel(title)
+                    .accessibilityValue(modelShortName(for: sessionId))
+                    .accessibilityIdentifier("chat.titleMenu")
+                }
+
                 if sizeClass == .regular, let markdown = store.exportMarkdown(for: sessionId) {
                     ToolbarItem(placement: .topBarTrailing) {
                         ShareLink(item: markdown, subject: Text(title)) {
@@ -539,15 +549,41 @@ func dismissKeyboard() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
-/// Shows the current model under the chat title (system navigation subtitle, iOS 26 and later).
-private struct ModelSubtitle: ViewModifier {
-    var text: String
+/// The conversation's title over its model, with the title menu's chevron. A new title blurs in over the old.
+private struct SessionTitleLabel: View {
+    var title: String
+    var subtitle: String
+    var reduceMotion: Bool
 
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.navigationSubtitle(text)
-        } else {
-            content
+    var body: some View {
+        HStack(spacing: DSSpacing.xs) {
+            VStack(spacing: 0) {
+                ZStack {
+                    Text(title)
+                        .font(DSFont.navTitle)
+                        .foregroundStyle(Color.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .id(title)
+                        .transition(reduceMotion ? .identity : .blurSwap)
+                }
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(Color.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.bold))
+                .fixedSize()
+                .foregroundStyle(Color.secondaryText)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(Color.secondaryText.opacity(0.18)))
         }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+        // The whole label, so the chevron slides to the new title's end instead of jumping.
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: title)
     }
 }

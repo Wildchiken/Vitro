@@ -103,7 +103,60 @@ enum DSLayout {
 enum DSMotion {
     static let spring = Animation.spring(response: 0.34, dampingFraction: 0.84)
     static let quickSpring = Animation.spring(response: 0.28, dampingFraction: 0.88)
-    static let streamReveal = Animation.easeOut(duration: 0.22)
+    /// Counters and selection indicators: quick, with almost no overshoot.
+    static let indicatorSpring = Animation.spring(response: 0.28, dampingFraction: 0.92)
+    /// Short stagger between items that appear together, such as the reply's action buttons.
+    static let stagger: Double = 0.035
+}
+
+/// A text swap: the old text blurs out quickly, the new one comes into focus a little slower.
+/// Give the swapped view an `.id` of its content so each change is a removal plus an insertion.
+struct BlurSwapTransition: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .blur(radius: phase.isIdentity ? 0 : 5)
+            .opacity(phase.isIdentity ? 1 : 0)
+    }
+}
+
+/// Shows an item of a group a little after the one before it (`index` × `DSMotion.stagger`), rising into
+/// focus with a light spring. Hiding is immediate. Changes only when `shown` changes, not on appear.
+private struct StaggerIn: ViewModifier {
+    var index: Int
+    var shown: Bool
+    /// Extra wait before the first item.
+    var after: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let moving = !shown && !reduceMotion
+        content
+            .opacity(shown ? 1 : 0)
+            .scaleEffect(moving ? 0.94 : 1)
+            .offset(y: moving ? 4 : 0)
+            .blur(radius: moving ? 2 : 0)
+            .animation(
+                shown
+                    ? (reduceMotion ? .easeOut(duration: 0.15) : DSMotion.quickSpring.delay(after + Double(index) * DSMotion.stagger))
+                    : .easeOut(duration: 0.1),
+                value: shown
+            )
+    }
+}
+
+extension View {
+    func staggerIn(_ index: Int, shown: Bool, after: Double = 0) -> some View {
+        modifier(StaggerIn(index: index, shown: shown, after: after))
+    }
+}
+
+extension AnyTransition {
+    static var blurSwap: AnyTransition {
+        .asymmetric(
+            insertion: AnyTransition(BlurSwapTransition()).animation(.easeOut(duration: 0.2)),
+            removal: AnyTransition(BlurSwapTransition()).animation(.easeIn(duration: 0.07))
+        )
+    }
 }
 
 // MARK: - Spatial Layer Surfaces (Apple iOS 26 Liquid Glass vs Elevated Content)
@@ -269,47 +322,49 @@ struct TactileScaleButtonStyle: ButtonStyle {
 
 // MARK: - Small shared views
 
-/// Smooth editorial text-tone shimmer for active status labels ("正在思考" / "正在搜索").
-struct Shimmer: ViewModifier {
+/// Active status labels ("正在思考" / "正在搜索") in the streaming text's pastel palette, drifting slowly
+/// across the letters: the same "not yet final" look as words still arriving. Reduce Motion keeps them plain.
+struct PastelDrift: ViewModifier {
     var active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var phase: CGFloat = -1
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var phase: CGFloat = 0
+
+    /// One pass of the palette, in points; it moves by one period per `PastelDrift.period` seconds.
+    static let period: CGFloat = 150
+    static let seconds: Double = 3.2
 
     func body(content: Content) -> some View {
         if active && !reduceMotion {
+            let palette = StreamRevealRenderer.palette(isDark: colorScheme == .dark)
             content
-                .overlay {
+                .overlay(alignment: .leading) {
                     GeometryReader { proxy in
-                        LinearGradient(
-                            colors: [.clear, Color(light: 0xFFFFFF, dark: 0xFFFFFF, lightAlpha: 0.72, darkAlpha: 0.78), .clear],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: max(24, proxy.size.width * 0.55))
-                        .offset(x: phase * proxy.size.width * 1.45)
-                        .blendMode(.sourceAtop)
+                        // Enough whole periods to cover the label at any offset, so the loop has no seam.
+                        let periods = Int((proxy.size.width / Self.period).rounded(.up)) + 1
+                        let colors = Array(repeating: palette, count: periods).flatMap { $0 } + [palette[0]]
+                        LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+                            .frame(width: CGFloat(periods) * Self.period)
+                            .offset(x: -phase * Self.period)
+                            .blendMode(.sourceAtop)
                     }
                     .allowsHitTesting(false)
                 }
                 .compositingGroup()
-                .onAppear {
-                    phase = -1
-                    withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { phase = 1 }
-                }
-                .onChange(of: active) { _, isActive in
-                    if isActive {
-                        phase = -1
-                        withAnimation(.linear(duration: 1.5).repeatForever(autoreverses: false)) { phase = 1 }
-                    }
-                }
+                .onAppear(perform: start)
         } else {
             content
         }
     }
+
+    private func start() {
+        phase = 0
+        withAnimation(.linear(duration: Self.seconds).repeatForever(autoreverses: false)) { phase = 1 }
+    }
 }
 
 extension View {
-    func shimmering(_ active: Bool) -> some View { modifier(Shimmer(active: active)) }
+    func pastelDrift(_ active: Bool) -> some View { modifier(PastelDrift(active: active)) }
 }
 
 /// Lightweight in-memory favicon cache resolving explicit `siteIcon` or `/favicon.ico`.

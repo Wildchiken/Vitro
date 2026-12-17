@@ -39,18 +39,17 @@ struct ReplyAreaView: View {
                             .padding(.top, DSSpacing.sm)
                             .padding(.bottom, hasResponse ? DSSpacing.sm : 0)
                     } label: {
-                        if titleActive {
-                            TimelineView(.periodic(from: .now, by: 1)) { context in
-                                titleText(
-                                    ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: context.date, hasResponse: concluded),
-                                    active: true
-                                )
-                            }
-                        } else {
-                            titleText(
-                                ReplyLayoutBuilder.areaTitle(layout, streaming: streaming, now: Date(), hasResponse: concluded),
-                                active: false
+                        // One view for every state, so "Thinking" → "Searching" → "Thought for N s" is a blur swap.
+                        TimelineView(.periodic(from: .now, by: titleActive ? 1 : 3600)) { context in
+                            let title = ReplyLayoutBuilder.areaTitle(
+                                layout, streaming: streaming, now: context.date, hasResponse: concluded
                             )
+                            ZStack(alignment: .leading) {
+                                titleText(title, active: titleActive)
+                                    .id(title)
+                                    .transition(reduceMotion ? .identity : .blurSwap)
+                            }
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: title)
                         }
                     }
                     .disclosureGroupStyle(InlineDisclosureStyle())
@@ -71,7 +70,7 @@ struct ReplyAreaView: View {
         Text(title)
             .font(DSFont.meta)
             .foregroundStyle(Color.secondaryText)
-            .shimmering(active)
+            .pastelDrift(active)
     }
 
     private var steps: some View {
@@ -237,7 +236,7 @@ private struct StepRow: View {
                 Text(tr("readingLink"))
                     .font(.footnote)
                     .foregroundStyle(Color.secondaryText)
-                    .shimmering(true)
+                    .pastelDrift(true)
                 FlowLayout(spacing: 10) {
                     ForEach(links) { PageChip(page: $0) }
                 }
@@ -251,6 +250,7 @@ private struct SearchStepRow: View {
     var step: SearchStep
     var message: AssistantMessage
     var streaming: Bool
+    @Environment(\.citationFlightOrigin) private var citationFlight
 
     var body: some View {
         let count = step.results.count
@@ -260,7 +260,7 @@ private struct SearchStepRow: View {
             if step.status == .wip {
                 if step.queries.isEmpty {
                     Text(tr(step.kind.isImageSearch ? "imageSearching" : "messageSearching"))
-                        .shimmering(true)
+                        .pastelDrift(true)
                 } else {
                     TimelineView(.periodic(from: .now, by: 2)) { context in
                         let index = Int(context.date.timeIntervalSinceReferenceDate / 2) % step.queries.count
@@ -270,7 +270,7 @@ private struct SearchStepRow: View {
                                 .foregroundStyle(Color.primaryText)
                                 .lineLimit(1)
                                 .id(index)
-                                .transition(.push(from: .bottom))
+                                .transition(.blurSwap)
                         }
                         .animation(.snappy, value: index)
                     }
@@ -281,8 +281,21 @@ private struct SearchStepRow: View {
                 Text(tr("toolSearchFail"))
             } else if count == 0 {
                 Text(tr(step.kind.isDeepSearch ? "toolSearchNoResult" : "messageSearchNoResult"))
+            } else if step.kind.isImageSearch {
+                Text(tr("imageSearched"))
             } else {
-                Text(tr(step.kind.isImageSearch ? "imageSearched" : "searchCompleted"))
+                HStack(spacing: 6) {
+                    Text(tr("searchCompleted"))
+                    // Citation favicons in the answer fly out from here.
+                    SiteThumbnails(sources: step.results, size: 14)
+                        .onGeometryChange(for: CGPoint.self) { proxy in
+                            let frame = proxy.frame(in: .named(CitationFlightOrigin.space))
+                            return CGPoint(x: frame.midX, y: frame.midY)
+                        } action: { point in
+                            citationFlight?.point = point
+                        }
+                        .onDisappear { citationFlight?.point = nil }
+                }
             }
         }
         .font(.footnote)

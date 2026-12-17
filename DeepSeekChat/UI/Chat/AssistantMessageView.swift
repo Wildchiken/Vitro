@@ -15,6 +15,10 @@ struct AssistantMessageView: View, Equatable {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
+    /// Where citation favicons take off: the search step's sources, shared with the answer text.
+    @State private var citationFlight = CitationFlightOrigin()
+    /// Paces the answer's reveal; the action bar waits for it after the stream ends.
+    @State private var revealPacer = StreamPacer()
     @State private var showInfo = false
     @State private var isHovering = false
 
@@ -82,6 +86,11 @@ struct AssistantMessageView: View, Equatable {
                     windowSession.router.sources = SourcesPayload(title: tr("sources"), sources: [source], focused: source)
                 }
                 .environment(\.messageEditMenuActions, editActions)
+                // While this reply is read aloud, the sentence being spoken is tinted in the text.
+                .environment(
+                    \.readAlong,
+                    container.readAloud.messageId == message.id ? ReadAlongFocus(key: container.readAloud.spokenKey) : nil
+                )
             }
             if waiting {
                 TypingIndicator()
@@ -94,18 +103,24 @@ struct AssistantMessageView: View, Equatable {
             if !streaming && message.interruptedByBackground == true {
                 interruptedBanner
             }
-            if !streaming {
-                if windowSession.router.messageSelection?.sessionId != sessionId {
-                    actionBar(
-                        copyText: copyText,
-                        responseText: contextResponseText,
-                        refused: refused,
-                        searchResults: refused ? [] : layout.searchResults
-                    )
-                }
+            // Laid out (hidden) while streaming, so the end of a reply does not push the list down and the
+            // buttons can come in one after another.
+            if windowSession.router.messageSelection?.sessionId != sessionId {
+                actionBar(
+                    copyText: copyText,
+                    responseText: contextResponseText,
+                    refused: refused,
+                    searchResults: refused ? [] : layout.searchResults,
+                    shown: !streaming
+                )
+                .allowsHitTesting(!streaming)
+                .accessibilityHidden(streaming)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .coordinateSpace(.named(CitationFlightOrigin.space))
+        .environment(\.citationFlightOrigin, citationFlight)
+        .environment(\.streamPacer, revealPacer)
         .onHover { hovering in
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
                 isHovering = hovering
@@ -273,12 +288,14 @@ struct AssistantMessageView: View, Equatable {
     }
 
     @ViewBuilder
-    private func actionBar(copyText: String, responseText: String, refused: Bool, searchResults: [Source]) -> some View {
+    private func actionBar(copyText: String, responseText: String, refused: Bool, searchResults: [Source], shown: Bool) -> some View {
         let hasDetails = message.model != nil || message.usage != nil
         let showFullControls = isLast || isHovering
         let showInlineContinue = isLast && ReplyLogic.canContinue(message) && message.interruptedByBackground != true
         let hasTrailingPills = !searchResults.isEmpty || showInlineContinue
         let isAccessibilitySize = dynamicTypeSize >= .accessibility1
+        // After a stream ends, the words already received are still appearing: come in once they have.
+        let lead = shown ? min(2, revealPacer.remaining(at: Date.timeIntervalSinceReferenceDate)) : 0
 
         // Only the latest reply keeps its actions on screen; earlier replies get the same
         // copy / read aloud / regenerate items from the long-press text menu (design spec).
@@ -286,9 +303,11 @@ struct AssistantMessageView: View, Equatable {
             if showFullControls {
                 if !copyText.isEmpty {
                     CopyActionButton(text: copyText)
+                        .staggerIn(0, shown: shown, after: lead)
                 }
                 if !responseText.isEmpty {
                     ReadAloudActionButton(messageId: message.id, text: responseText)
+                        .staggerIn(1, shown: shown, after: lead)
                 }
                 MessageActionButton(icon: .refresh, label: tr("regenerate"), disabled: busy || refused) {
                     guard windowSession.router.ensureAPIKey() else { return }
@@ -299,6 +318,7 @@ struct AssistantMessageView: View, Equatable {
                         retryWithAnotherModelItems()
                     }
                 }
+                .staggerIn(2, shown: shown, after: lead)
             Menu {
                 if !copyText.isEmpty {
                     Button {
@@ -356,6 +376,7 @@ struct AssistantMessageView: View, Equatable {
             .hoverEffect(.highlight)
             .accessibilityLabel(tr("moreActions"))
             .accessibilityIdentifier("assistant.moreMenu.\(message.id)")
+            .staggerIn(3, shown: shown, after: lead)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
@@ -366,11 +387,14 @@ struct AssistantMessageView: View, Equatable {
             container.chatStore.selectVersion(sessionId, messageId: id)
         }
         .fixedSize()
+        .staggerIn(5, shown: shown, after: lead)
         .padding(.vertical, -5)
         let hasSwitcher = (versions?.count ?? 0) > 1
 
         let trailingPills = footerPills(searchResults: searchResults, showInlineContinue: showInlineContinue, compact: false)
+            .staggerIn(4, shown: shown, after: lead)
         let compactPills = footerPills(searchResults: searchResults, showInlineContinue: showInlineContinue, compact: true)
+            .staggerIn(4, shown: shown, after: lead)
 
         Group {
             if showFullControls || hasTrailingPills || hasSwitcher {
@@ -419,8 +443,8 @@ struct ReadAloudActionButton: View {
             readAloud.toggle(messageId: messageId, text: text)
         } label: {
             Group {
-                if reading && readAloud.status == .playing {
-                    ReadingBarsView(mode: .playing)
+                if reading && (readAloud.status == .playing || readAloud.status == .paused) {
+                    ReadingBarsView(mode: readAloud.status)
                 } else if reading {
                     ReadingBarsView(mode: .loading)
                 } else {
@@ -433,7 +457,7 @@ struct ReadAloudActionButton: View {
         }
         .buttonStyle(TactileScaleButtonStyle(scale: 0.90))
         .hoverEffect(.highlight)
-        .accessibilityLabel(tr(reading ? "ttsStop" : "ttsPlay"))
+        .accessibilityLabel(tr(reading ? (readAloud.status == .paused ? "ttsResume" : "ttsStop") : "ttsPlay"))
     }
 }
 
