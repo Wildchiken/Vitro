@@ -16,12 +16,16 @@ final class ReadAloudController: ReadAloudControlling {
     private(set) var status: Status = .idle
     /// Last error to toast; the UI clears it.
     var error: LocalMessage?
+    /// Letters and digits of the sentence being read (see `ReadAlong`), for highlighting it in the reply.
+    private(set) var spokenKey: String?
 
     @ObservationIgnored private let client: any DeepSeekClientProtocol
     @ObservationIgnored private let settings: any SettingsProviding
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var player: PCMStreamPlayer?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var follower: Task<Void, Never>?
+    @ObservationIgnored private var pauses = PauseDetector(sampleRate: DeepSeekAPI.ttsSampleRate)
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     /// Extra buffering before the first chunk to absorb network jitter (`START_DELAY`).
@@ -80,6 +84,8 @@ final class ReadAloudController: ReadAloudControlling {
             return
         }
         self.player = player
+        pauses = PauseDetector(sampleRate: DeepSeekAPI.ttsSampleRate)
+        follow(ReadAlongTimeline(text: text), player: player, generation: current)
 
         task = Task { [weak self] in
             var decoder = PCM16Decoder()
@@ -88,6 +94,7 @@ final class ReadAloudController: ReadAloudControlling {
                     guard let self, current == self.generation else { return }
                     let samples = decoder.decode(chunk)
                     guard !samples.isEmpty else { continue }
+                    self.pauses.append(samples)
                     player.schedule(samples, startDelay: Self.startDelay)
                     if self.status == .loading { self.status = .playing }
                 }
@@ -112,11 +119,28 @@ final class ReadAloudController: ReadAloudControlling {
 
     // MARK: Private
 
+    /// Publishes the sentence being read whenever it changes.
+    private func follow(_ timeline: ReadAlongTimeline, player: PCMStreamPlayer, generation current: Int) {
+        guard !timeline.sentences.isEmpty else { return }
+        follower = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(60))
+                guard let self, current == self.generation else { return }
+                guard self.status == .playing, let time = player.playedSeconds else { continue }
+                let key = timeline.sentence(at: time, pauses: self.pauses.pauses).map { timeline.keys[$0] }
+                if key != self.spokenKey { self.spokenKey = key }
+            }
+        }
+    }
+
     private func finish(_ current: Int) {
         guard current == generation else { return }
         generation += 1
         task?.cancel()
         task = nil
+        follower?.cancel()
+        follower = nil
+        spokenKey = nil
         player?.stop()
         player = nil
         messageId = nil
@@ -186,6 +210,13 @@ private final class PCMStreamPlayer {
                 onEngineStopped()
             }
         }
+    }
+
+    /// Seconds of audio played so far, or nil before playback starts.
+    var playedSeconds: Double? {
+        guard started, !stopped, let nodeTime = node.lastRenderTime,
+              let playerTime = node.playerTime(forNodeTime: nodeTime), playerTime.sampleTime >= 0 else { return nil }
+        return Double(playerTime.sampleTime) / playerTime.sampleRate
     }
 
     func schedule(_ samples: [Float], startDelay: TimeInterval) {

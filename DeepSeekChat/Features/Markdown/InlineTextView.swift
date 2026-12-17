@@ -26,6 +26,11 @@ struct InlineTextView: View {
     @State private var schedule = RevealSchedule()
     @State private var localPacer = StreamPacer()
     @Environment(\.citationFlightOrigin) private var flightOrigin
+    @Environment(\.readAlong) private var readAlong
+    /// Tint clocks while the reply is read aloud.
+    @State private var readClocks: [RevealClock] = []
+    /// Drawn for read-along from when reading starts until the last sentence has wiped back to ink.
+    @State private var followsReading = false
     /// This view's top-left in the reply's coordinate space, to aim citation flights.
     @State private var originInReply: CGPoint?
 
@@ -119,6 +124,8 @@ struct InlineTextView: View {
                 StillAttributedText(attributedText: stillText(for: imageExport))
             } else if revealing {
                 revealText()
+            } else if followsReading && !isStreaming {
+                readAlongText()
             } else if !isStreaming && allowNativeSelection {
                 SelectableAttributedText(
                     attributedText: FindHighlight.marked(findHighlight, MarkdownAttributedBuilder.build(
@@ -160,6 +167,13 @@ struct InlineTextView: View {
                     }
                 }
             }
+            .onChange(of: readAlong, initial: true) { _, focus in
+                // Only the paragraph being read leaves the selectable text view.
+                guard !followsReading, style != .thinking, let key = focus?.key else { return }
+                if RevealSchedule.containsSentence(buildText(reveal: true).units, matching: key) {
+                    followsReading = true
+                }
+            }
             .task(id: citedSources.map(\.url)) {
                 for source in citedSources {
                     if Task.isCancelled { break }
@@ -191,12 +205,15 @@ struct InlineTextView: View {
 
     /// The paragraph as one `Text`. With `reveal`, every word (or pair of CJK characters), inline code,
     /// formula and citation is its own run tagged with its unit index, for `StreamRevealRenderer`.
-    private func buildText(reveal: Bool) -> (text: Text, units: [RevealUnit], chips: [Int: CitationChipArt]) {
+    private func buildText(reveal: Bool) -> (
+        text: Text, units: [RevealUnit], chips: [Int: CitationChipArt], formulas: [Int: MathSnapshot]
+    ) {
         var segments: [Text] = []
         var buffer = AttributedString()
         var lastWasCitation = false
         var units: [RevealUnit] = []
         var chips: [Int: CitationChipArt] = [:]
+        var formulas: [Int: MathSnapshot] = [:]
         /// Last character of text emitted so far, so a citation right after a full stop closes the sentence.
         var lastTextCharacter: Character?
 
@@ -256,7 +273,7 @@ struct InlineTextView: View {
                 part.backgroundColor = Color.inlineCodeFill
                 if let linkURL { part.link = linkURL }
                 if reveal {
-                    emit(Text(part), RevealUnit(characters: code.count, endsSentence: false, isComplete: true))
+                    emit(Text(part), RevealUnit(characters: code.count, endsSentence: false, isComplete: true, text: code))
                 } else {
                     buffer.append(part)
                 }
@@ -292,7 +309,7 @@ struct InlineTextView: View {
                     part.font = .system(size: max(11, fontSize * 0.875), design: .monospaced)
                     part.foregroundColor = style.textColor
                     if reveal {
-                        emit(Text(part), RevealUnit(characters: tex.count, endsSentence: false, isComplete: true))
+                        emit(Text(part), RevealUnit(characters: tex.count, endsSentence: false, isComplete: true, text: tex))
                     } else {
                         buffer.append(part)
                     }
@@ -300,10 +317,17 @@ struct InlineTextView: View {
                     let snap = renderedMath[key]
                         ?? MathSnapshotStore.shared.cachedSnapshot(for: key)
                         ?? MathSnapshotStore.placeholderSnapshot(for: key)
-                    let image = Text(Image(uiImage: snap.image)).baselineOffset(snap.baselineOffset)
                     if reveal {
-                        emit(image, RevealUnit(characters: 4, endsSentence: false, isComplete: true))
+                        // `Text` makes a line taller by an image's baseline offset, which the selectable text
+                        // view does not. Hold only the part above the baseline; the renderer draws the formula.
+                        let id = formulas.count
+                        formulas[id] = snap
+                        let holder = Text(Image(uiImage: FormulaPlaceholder.image(
+                            width: snap.size.width, height: snap.size.height + snap.baselineOffset
+                        ))).customAttribute(InlineFormulaAttribute(id: id))
+                        emit(holder, RevealUnit(characters: 4, endsSentence: false, isComplete: true, text: tex))
                     } else {
+                        let image = Text(Image(uiImage: snap.image)).baselineOffset(snap.baselineOffset)
                         flushAttributed()
                         segments.append(image)
                     }
@@ -341,11 +365,11 @@ struct InlineTextView: View {
         }
         flushAttributed()
 
-        if segments.isEmpty { return (Text(""), units, chips) }
+        if segments.isEmpty { return (Text(""), units, chips, formulas) }
         let text = segments.dropFirst().reduce(segments[0]) { acc, part in
             Text("\(acc)\(part)")
         }
-        return (text, units, chips)
+        return (text, units, chips, formulas)
     }
 
     // MARK: Streaming reveal
@@ -370,6 +394,7 @@ struct InlineTextView: View {
                     tinted: tinted,
                     palette: palette,
                     chips: built.chips,
+                    formulas: built.formulas,
                     flightStart: flightStart
                 ))
                 .fixedSize(horizontal: false, vertical: true)
@@ -399,6 +424,47 @@ struct InlineTextView: View {
         guard hasChips, let flightOrigin, let originInReply else { return nil }
         let origin = flightOrigin.point ?? CitationFlightOrigin.fallback
         return CGPoint(x: origin.x - originInReply.x, y: origin.y - originInReply.y)
+    }
+
+    // MARK: Read-along
+
+    @ViewBuilder
+    private func readAlongText() -> some View {
+        let built = buildText(reveal: true)
+        let clocks = readClocks
+        let palette = StreamRevealRenderer.palette(isDark: isDark)
+        // Done once no sentence here is lit and the last wipe has finished.
+        let lit = readClocks.contains { $0.settle == .infinity }
+        let done = lit ? nil : (readClocks.map(\.settledAt).filter(\.isFinite).max() ?? 0)
+        TimelineView(.animation) { context in
+            built.text
+                .lineSpacing(style.lineSpacing)
+                .textRenderer(StreamRevealRenderer(
+                    clocks: clocks,
+                    now: context.date.timeIntervalSinceReferenceDate,
+                    tinted: true,
+                    palette: palette,
+                    chips: built.chips,
+                    formulas: built.formulas,
+                    flightStart: nil
+                ))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onChange(of: readAlong, initial: true) { _, focus in
+            readClocks = RevealSchedule.readAlong(
+                built.units, key: focus?.key, previous: readClocks, now: Date.timeIntervalSinceReferenceDate
+            )
+        }
+        .task(id: done) {
+            // Reading has moved on or stopped: once the last lit sentence has wiped back, return to the selectable text.
+            guard let done else { return }
+            let wait = done - Date.timeIntervalSinceReferenceDate
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if !Task.isCancelled {
+                readClocks = []
+                followsReading = false
+            }
+        }
     }
 
     private func syncReveal(_ units: [RevealUnit]) {

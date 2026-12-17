@@ -254,7 +254,37 @@ struct PreviewDeepSeekClient: DeepSeekClientProtocol, Sendable {
     }
 
     func synthesize(_ config: APIConfig, text: String, voice: TTSVoice) -> AsyncThrowingStream<Data, Error> {
-        AsyncThrowingStream { $0.finish() }
+        guard ProcessInfo.processInfo.arguments.contains("-previewStreamDemo") else {
+            return AsyncThrowingStream { $0.finish() }
+        }
+        // A stand-in voice for checking read-along: a quiet hum per sentence, 20% slower than the
+        // estimate, with a pause after each, streamed faster than real time like the real service.
+        let rate = DeepSeekAPI.ttsSampleRate
+        var samples: [Int16] = Array(repeating: 0, count: Int(rate * 0.2))
+        for sentence in ReadAlong.sentences(text) {
+            let length = Int(ReadAlong.estimatedSeconds(sentence) * 1.2 * rate)
+            for index in 0..<length {
+                let t = Double(index) / rate
+                let syllables = 0.65 + 0.35 * sin(2 * .pi * 4.5 * t)
+                samples.append(Int16(sin(2 * .pi * 180 * t) * syllables * 1600))
+            }
+            samples.append(contentsOf: repeatElement(0, count: Int(rate * 0.35)))
+        }
+        let bytes = samples.withUnsafeBufferPointer { Data(buffer: $0) }
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                let chunk = Int(rate * 0.5) * 2
+                var offset = 0
+                while offset < bytes.count, !Task.isCancelled {
+                    let end = min(bytes.count, offset + chunk)
+                    continuation.yield(bytes.subdata(in: offset..<end))
+                    offset = end
+                    try? await Task.sleep(for: .milliseconds(120))
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 }
 #endif

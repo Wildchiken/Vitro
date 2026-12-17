@@ -32,6 +32,9 @@ struct DeepSeekChatTestRunner {
             try testConversationFind()
             print("[PASS] Find in conversation: one hit per block, plain snippets, refused text hidden")
 
+            try testReadAlong()
+            print("[PASS] Read-along: sentences, Markdown-proof matching, pause-calibrated timeline")
+
             try await MainActor.run {
                 try testStreamRedrawInterval()
             }

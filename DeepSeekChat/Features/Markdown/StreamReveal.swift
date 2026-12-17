@@ -25,6 +25,29 @@ enum StreamRevealTiming {
     static let backlogTarget: Double = 0.25
 }
 
+/// Marks the placeholder of an inline formula that the renderer draws itself.
+struct InlineFormulaAttribute: TextAttribute {
+    var id: Int
+}
+
+/// Transparent stand-ins for inline formulas, by size.
+@MainActor
+enum FormulaPlaceholder {
+    private static var cache: [String: UIImage] = [:]
+
+    static func image(width: CGFloat, height: CGFloat) -> UIImage {
+        let size = CGSize(width: max(1, width), height: max(1, height))
+        let key = "\(size.width)x\(size.height)"
+        if let cached = cache[key] { return cached }
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in }
+        if cache.count > 64 { cache.removeAll() }
+        cache[key] = image
+        return image
+    }
+}
+
 /// Marks a run of text as one reveal unit.
 struct RevealUnitAttribute: TextAttribute {
     var index: Int
@@ -38,12 +61,16 @@ struct RevealUnit: Equatable {
     var isComplete: Bool
     /// How long the unit animates after its birth, beyond the usual fade (a citation chip's flight).
     var lifetime: Double = 0
+    /// The unit's text, for matching sentences while reading aloud.
+    var text: String = ""
 }
 
 struct RevealClock: Equatable {
     var birth: Double
     var settle: Double = .infinity
     var lifetime: Double = 0
+    /// When the tint starts fading in (read-along); before that the unit is drawn in ink.
+    var tintFrom: Double = -.infinity
 
     var settledAt: Double { max(settle + StreamRevealTiming.settleDuration, birth + lifetime) }
 }
@@ -82,6 +109,72 @@ final class StreamPacer {
 
 extension EnvironmentValues {
     @Entry var streamPacer: StreamPacer?
+}
+
+// MARK: - Read-along
+
+enum ReadAlongTiming {
+    /// Each character's tint fades in over this long…
+    static let tintIn: Double = 0.25
+    /// …sweeping across the sentence at this speed.
+    static let sweepCharsPerSecond: Double = 240
+}
+
+/// The reply being read aloud: the sentence being spoken, as `ReadAlong.key` letters (nil between sentences).
+struct ReadAlongFocus: Equatable {
+    var key: String?
+}
+
+extension EnvironmentValues {
+    @Entry var readAlong: ReadAlongFocus?
+}
+
+extension RevealSchedule {
+    /// Whether any sentence of these units matches the spoken sentence `key`.
+    static func containsSentence(_ units: [RevealUnit], matching key: String) -> Bool {
+        var start = 0
+        while start < units.count {
+            var end = start
+            while end < units.count - 1, !units[end].endsSentence { end += 1 }
+            if ReadAlong.matches(shown: ReadAlong.key(units[start...end].map(\.text).joined()), spoken: key) {
+                return true
+            }
+            start = end + 1
+        }
+        return false
+    }
+
+    /// Clocks that show every unit, tinting the sentences that match `key`: the tint sweeps in from the start
+    /// of a sentence, and a sentence that is no longer read wipes back to ink from its end.
+    static func readAlong(_ units: [RevealUnit], key: String?, previous: [RevealClock], now: Double) -> [RevealClock] {
+        var clocks = previous.count == units.count
+            ? previous
+            : units.map { _ in RevealClock(birth: -.infinity, settle: -.infinity) }
+        var start = 0
+        while start < units.count {
+            var end = start
+            while end < units.count - 1, !units[end].endsSentence { end += 1 }
+            let sentenceKey = ReadAlong.key(units[start...end].map(\.text).joined())
+            let read = key.map { ReadAlong.matches(shown: sentenceKey, spoken: $0) } ?? false
+            let lit = clocks[start].settle == .infinity
+            if read && !lit {
+                var chars = 0
+                for index in start...end {
+                    clocks[index].settle = .infinity
+                    clocks[index].tintFrom = now + Double(chars) / ReadAlongTiming.sweepCharsPerSecond
+                    chars += units[index].characters
+                }
+            } else if !read && lit {
+                var chars = 0
+                for index in stride(from: end, through: start, by: -1) {
+                    clocks[index].settle = now + Double(chars) / StreamRevealTiming.wipeCharsPerSecond
+                    chars += units[index].characters
+                }
+            }
+            start = end + 1
+        }
+        return clocks
+    }
 }
 
 // MARK: - Segmentation
@@ -128,7 +221,7 @@ enum RevealSegmenter {
         let endsSentence = unit.contains("\n") || trimmed.last.map { "。！？!?…".contains($0) } == true
             || (trimmed.last == "." && last.map(\.isWhitespace) == true)
         let isComplete = last.map { $0.isWhitespace || isClosingPunctuation($0) } == true
-        return RevealUnit(characters: unit.count, endsSentence: endsSentence, isComplete: isComplete)
+        return RevealUnit(characters: unit.count, endsSentence: endsSentence, isComplete: isComplete, text: String(unit))
     }
 
     static func isCJK(_ ch: Character) -> Bool {
@@ -208,6 +301,8 @@ struct StreamRevealRenderer: TextRenderer {
     var palette: [Color]
     /// Citation chip pictures by citation number.
     var chips: [Int: CitationChipArt] = [:]
+    /// Inline formulas by `InlineFormulaAttribute.id`, drawn over their placeholders.
+    var formulas: [Int: MathSnapshot] = [:]
     /// Where citation favicons take off, in this text's coordinates; nil drops them in from just above.
     var flightStart: CGPoint?
 
@@ -229,6 +324,9 @@ struct StreamRevealRenderer: TextRenderer {
                     if tinted {
                         let settled = Self.clamp((now - clock.settle) / StreamRevealTiming.settleDuration)
                         tint = 1 - settled * settled * (3 - 2 * settled)
+                        if clock.tintFrom.isFinite {
+                            tint *= Self.clamp((now - clock.tintFrom) / ReadAlongTiming.tintIn)
+                        }
                     }
                 }
 
@@ -238,21 +336,34 @@ struct StreamRevealRenderer: TextRenderer {
                     continue
                 }
 
+                let formula = run[InlineFormulaAttribute.self].flatMap { formulas[$0.id] }
+                let paint: (inout GraphicsContext) -> Void = { target in
+                    if let formula {
+                        target.draw(Image(uiImage: formula.image), in: CGRect(
+                            x: run.typographicBounds.rect.minX,
+                            y: line.origin.y - formula.baselineOffset - formula.size.height,
+                            width: formula.size.width,
+                            height: formula.size.height
+                        ))
+                    } else {
+                        target.draw(run)
+                    }
+                }
                 if opacity >= 1 && tint <= 0 {
-                    ctx.draw(run)
+                    paint(&ctx)
                     continue
                 }
                 var layer = ctx
                 layer.opacity = opacity
                 if tint > 0, let tintFill {
                     layer.drawLayer { inner in
-                        inner.draw(run)
+                        paint(&inner)
                         inner.blendMode = .sourceAtop
                         inner.opacity = tint
                         inner.fill(tintRect, with: tintFill)
                     }
                 } else {
-                    layer.draw(run)
+                    paint(&layer)
                 }
             }
         }

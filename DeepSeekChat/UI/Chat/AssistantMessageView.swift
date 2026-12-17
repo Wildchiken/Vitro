@@ -86,6 +86,11 @@ struct AssistantMessageView: View, Equatable {
                     windowSession.router.sources = SourcesPayload(title: tr("sources"), sources: [source], focused: source)
                 }
                 .environment(\.messageEditMenuActions, editActions)
+                // While this reply is read aloud, the sentence being spoken is tinted in the text.
+                .environment(
+                    \.readAlong,
+                    container.readAloud.messageId == message.id ? ReadAlongFocus(key: container.readAloud.spokenKey) : nil
+                )
             }
             if waiting {
                 TypingIndicator()
